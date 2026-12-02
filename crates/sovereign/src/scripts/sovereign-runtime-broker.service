@@ -1,0 +1,47 @@
+[Unit]
+Description=Sovereign Native Runtime Broker
+Documentation=https://sovereignruntime.dev/docs/native-runtime/
+After=local-fs.target
+RequiresMountsFor=/sys/fs/cgroup
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/etc/sovereign/runtime-broker.env
+ExecStart=/usr/local/bin/sovereign-runtime-broker
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+KillMode=control-group
+
+# Delegate only the controllers Sovereign manages. The broker moves itself
+# into a control/ leaf and creates workload cgroups under its sibling
+# workloads/ subtree. The service manager must not write inside those children.
+Delegate=cpu io memory pids
+
+# The privileged broker is intentionally a separate service from the
+# unprivileged control plane. Its API socket is restricted by SO_PEERCRED.
+RuntimeDirectory=sovereign
+RuntimeDirectoryMode=0755
+StateDirectory=sovereign-runtime-broker
+StateDirectoryMode=0700
+LimitNOFILE=65536
+TasksMax=8192
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelModules=true
+ProtectControlGroups=false
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
+
+ReadWritePaths=/sys/fs/cgroup /run/sovereign /var/lib/sovereign-runtime-broker
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1806 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sovereign Application Runtime — Daemon API",
+    "version": "0.1.0",
+    "description": "HTTP surface of the `sovereign daemon`. Three auth tiers: (1) public routes (`/health`, `/openapi.json`, `/webhook/{app}`, `/api/v1/auth/login`), (2) bearer-token-protected operator routes (`/metrics`, `/api/v1/agent/servers`, `/api/v1/dashboard`), and (3) agent routes authenticated by a header key or one-time join token (`/api/v1/agent/*`). This document is the hand-maintained source of truth and is guarded by a drift test in `daemon.rs` that fails if it diverges from the router."
+  },
+  "servers": [
+    {
+      "url": "https://{host}:{port}",
+      "description": "Daemon endpoint (default 127.0.0.1:8443)",
+      "variables": {
+        "host": {
+          "default": "127.0.0.1"
+        },
+        "port": {
+          "default": "8443"
+        }
+      }
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Liveness probe",
+        "description": "Unauthenticated. Returns daemon status, version, and uptime. Used by systemd and container health checks.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Daemon is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "getReadyz",
+        "summary": "Readiness probe",
+        "description": "Unauthenticated. Answers whether the process can still do its job (engine ticks, storage schema check, and disk space).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Daemon is ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Daemon is not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenapi",
+        "summary": "This OpenAPI document",
+        "description": "Unauthenticated. Returns the API description you are reading.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "operationId": "getLlmsTxt",
+        "summary": "Agent-oriented product description",
+        "description": "Unauthenticated. Markdown following the llms.txt convention: what Sovereign is, the HTTP API tiers, the top-level CLI command tree, and where the repository docs live. Links only to routes that exist.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The llms.txt document",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "summary": "Prometheus metrics exposition",
+        "description": "Bearer-token protected: metrics expose app names and request rates, so scraping requires an `Authorization: Bearer` credential. Merged at the root path, NOT under `/api/v1`.",
+        "responses": {
+          "200": {
+            "description": "Prometheus exposition text (version 0.0.4)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "description": "No metrics recorder installed (only if `sovereign_observability::init` was skipped)"
+          }
+        }
+      }
+    },
+    "/webhook/{app}": {
+      "post": {
+        "operationId": "postWebhook",
+        "summary": "Receive a signed source-control webhook (push or pull-request lifecycle)",
+        "description": "Push events can trigger a deployment when the configured branch matches and auto_deploy is enabled. GitHub pull_request opened, reopened, synchronize and closed events drive preview-environment lifecycle when preview policy is enabled. Every pull_request event requires a configured webhook HMAC secret, a valid X-Hub-Signature-256 and X-GitHub-Delivery. The durable webhook inbox binds each delivery ID to the SHA-256 of the raw payload; reusing a delivery ID with different bytes returns 409. PR repository identity is checked against the configured GitSource before any branch build is queued. Replays with a persisted job are deduplicated.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "Target app name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Hub-Signature-256",
+            "in": "header",
+            "required": false,
+            "description": "`sha256=<hex>` HMAC of the raw body, required when the app has a webhook secret",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-GitHub-Event",
+            "in": "header",
+            "required": false,
+            "description": "GitHub event type. Set to `pull_request` for preview lifecycle events.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "push",
+                "pull_request"
+              ]
+            }
+          },
+          {
+            "name": "X-GitHub-Delivery",
+            "in": "header",
+            "required": false,
+            "description": "GitHub delivery UUID; mandatory for `pull_request` events and bound to the raw-body SHA-256.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Webhook accepted; a deployment or preview lifecycle job may have been queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Invalid or missing HMAC signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "App not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Deploy attempted but failed to start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Delivery ID reused for a different payload, or lifecycle/revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "postLogin",
+        "summary": "Authenticate and mint an API token",
+        "description": "The sole public authentication endpoint. Rate-limited to 10 attempts/hour/IP. All failure paths return an identical `invalid credentials` body and run one argon2 verification (real or dummy), so neither body nor timing reveals whether the account exists.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credentials valid; token minted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing `email` or `password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials (indistinguishable for unknown user / bad password / no password)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "description": "Internal error (e.g. token persistence failed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/{provider}/start": {
+      "get": {
+        "operationId": "startOidcLogin",
+        "summary": "Begin an SSO login (S3.7, V0.6)",
+        "description": "Redirects the browser (302) to the provider's authorization endpoint. Supported providers: `google` (authorization code + PKCE S256), `github` (authorization code + state; GitHub OAuth apps do not support PKCE). Requires operator configuration: `SOVEREIGN_OIDC_{GOOGLE|GITHUB}_CLIENT_ID`/`_CLIENT_SECRET` plus `SOVEREIGN_PUBLIC_BASE_URL`. Accounts are never JIT-provisioned: the identity binds to an existing account with the same provider-verified email on first login (`user.oidc_subject`, unique since migration 0023).",
+        "security": [],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "google",
+                "github"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "See Other — redirect to the provider's consent screen",
+            "headers": {
+              "Location": {
+                "description": "Provider authorization URL carrying `state`, `redirect_uri`, `scope` and (Google) `code_challenge`",
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Provider not configured or base URL missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many concurrent pending logins",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "operationId": "oidcCallback",
+        "summary": "Complete an SSO login and mint an API token",
+        "description": "The provider redirects here with `code` + `state`. The daemon validates the state constant-time against the started login, exchanges the code server-side over TLS (PKCE verifier for Google), resolves the provider-verified identity, links it per `sovereign_auth::oidc::decide_link` and mints a 30-day API token. Failure modes are audited (`web:oidc` actor) and rate-limited like `/auth/login`.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Identity verified and linked; token minted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Provider-reported error or unverified email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bad/expired state (CSRF), disabled account, or no account for the identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email already linked to a different subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "description": "Token exchange or userinfo fetch failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent/servers": {
+      "get": {
+        "operationId": "listAgentServers",
+        "summary": "List joined servers",
+        "description": "Bearer-token protected. Returns the fleet inventory as known to the daemon.",
+        "responses": {
+          "200": {
+            "description": "Server list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServersResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "description": "Storage error",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard": {
+      "get": {
+        "operationId": "getDashboard",
+        "summary": "One-round-trip dashboard snapshot",
+        "description": "Bearer-token protected. Enumerates apps, servers, deploys, and secret KEYS (never values) for the TUI and web UI in a single call.",
+        "responses": {
+          "200": {
+            "description": "Dashboard snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "description": "Storage error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent/heartbeat": {
+      "post": {
+        "operationId": "postAgentHeartbeat",
+        "summary": "Agent liveness heartbeat",
+        "description": "Authenticated by the `X-Sovereign-Agent-Key` header (the agent's SSH-key fingerprint), not a bearer token. The key must be bound to a joined server.",
+        "parameters": [
+          {
+            "name": "X-Sovereign-Agent-Key",
+            "in": "header",
+            "required": true,
+            "description": "SSH-key fingerprint identifying the agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Heartbeat recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body"
+          },
+          "401": {
+            "description": "Missing or unknown agent key"
+          },
+          "404": {
+            "description": "No server bound to this key"
+          },
+          "500": {
+            "description": "Storage error"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/enroll": {
+      "post": {
+        "operationId": "postAgentEnroll",
+        "summary": "Enroll an agent with a one-time join token",
+        "description": "Consumes a one-time join token minted by the operator. Rate-limited per IP. A consumed token cannot be reused (409).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enrollment accepted; returns the server id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing `token`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, unknown, or expired join token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Join token already consumed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "description": "Storage error"
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{app}/logs": {
+      "get": {
+        "operationId": "getAppLogs",
+        "summary": "Tail logs for an app",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grep",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "App log lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLogsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The caller lacks app.logs permission"
+          },
+          "501": {
+            "description": "Remote log tail is not enabled for this deployment"
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{app}/logs/stream": {
+      "get": {
+        "operationId": "streamAppLogs",
+        "summary": "Stream logs for an app via SSE",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grep",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE log stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The caller lacks app.logs permission"
+          },
+          "501": {
+            "description": "Remote log follow is not supported"
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{app}/exec": {
+      "post": {
+        "operationId": "postAppExec",
+        "summary": "Execute a bounded, non-interactive command in a Docker-backed app (opt-in)",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Exec result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "The caller lacks app.exec permission or exec is disabled in the use case"
+          },
+          "501": {
+            "description": "Exec is unsupported for this runtime or remote deployment"
+          },
+          "502": {
+            "description": "The runtime or its exec supervisor failed"
+          }
+        },
+        "description": "The route is mounted only when SOVEREIGN_ALLOW_EXEC=1 at daemon startup. The HTTP timeout limit is 90 seconds; the CLI supports up to 300 seconds."
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Opaque API token minted by `POST /api/v1/auth/login` or `sovereign token create`. Sent as `Authorization: Bearer <token>`."
+      },
+      "agentKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Sovereign-Agent-Key",
+        "description": "SSH-key fingerprint identifying a joined agent."
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing, invalid, or expired bearer token",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "BadRequest": {
+        "description": "Malformed request",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many attempts; retry later",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "uptime_secs"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "examples": [
+              "ok"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "uptime_secs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ReadinessResponse": {
+        "type": "object",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "stalled",
+                "no_tick",
+                "tick_overdue",
+                "storage",
+                "disk"
+              ]
+            }
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "token_type",
+          "expires_in"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Opaque bearer token; store it — only its SHA-256 hash is persisted"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until expiry (30 days)"
+          }
+        }
+      },
+      "ServerSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "hostname",
+          "role",
+          "status",
+          "last_seen_unix"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "last_seen_unix": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ServersResponse": {
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerSummary"
+            }
+          }
+        }
+      },
+      "DashboardServer": {
+        "type": "object",
+        "required": [
+          "id",
+          "hostname",
+          "role",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "last_heartbeat_unix": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "last_heartbeat_human": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AppSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "current_image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deployed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DeploySummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "app",
+          "image",
+          "status",
+          "started_at",
+          "triggered_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "triggered_by": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Durable orchestrator job ID; null for legacy or direct deployments."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeployFailureSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Structured operator-safe failure detail; null unless the deployment failed."
+          }
+        }
+      },
+      "SecretSummary": {
+        "type": "object",
+        "required": [
+          "app",
+          "key",
+          "status"
+        ],
+        "description": "KEY ONLY — ciphertext and plaintext never leave the daemon over the dashboard endpoint.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "examples": [
+              "active",
+              "rotating",
+              "retired"
+            ]
+          }
+        }
+      },
+      "MetricsSummary": {
+        "type": "object",
+        "required": [
+          "app",
+          "window_start",
+          "p50_cpu",
+          "p95_cpu",
+          "p99_cpu",
+          "p50_rss_mib",
+          "p95_rss_mib",
+          "p99_rss_mib",
+          "p99_rps",
+          "throttles"
+        ],
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "p50_cpu": {
+            "type": "number"
+          },
+          "p95_cpu": {
+            "type": "number"
+          },
+          "p99_cpu": {
+            "type": "number"
+          },
+          "p50_rss_mib": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "p95_rss_mib": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "p99_rss_mib": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "p99_rps": {
+            "type": "number"
+          },
+          "throttles": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DashboardResponse": {
+        "type": "object",
+        "required": [
+          "servers",
+          "apps",
+          "deploys",
+          "secrets",
+          "metrics",
+          "last_updated_unix"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardServer"
+            }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppSummary"
+            }
+          },
+          "deploys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploySummary"
+            }
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretSummary"
+            }
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricsSummary"
+            }
+          },
+          "jobs": {
+            "type": "array",
+            "description": "The orchestrator's durable work, newest first. Read-only.",
+            "items": {
+              "$ref": "#/components/schemas/JobSummary"
+            }
+          },
+          "last_updated_unix": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "JobSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "attempt",
+          "max_attempts",
+          "cancel_requested",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "examples": [
+              "deploy",
+              "routes.reconcile",
+              "certs.renew"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "examples": [
+              "queued",
+              "running",
+              "ambiguous",
+              "needs_operator",
+              "succeeded"
+            ]
+          },
+          "target_scope": {
+            "type": "string",
+            "nullable": true,
+            "description": "Resource this job serializes against (`app:<uuid>`)"
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_human": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_class": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "WebhookAccepted": {
+        "type": "object",
+        "required": [
+          "status",
+          "app"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "examples": [
+              "accepted"
+            ]
+          },
+          "app": {
+            "type": "string"
+          },
+          "deploy_mode": {
+            "type": "string",
+            "description": "Present when a deploy was considered"
+          },
+          "message": {
+            "type": "string"
+          },
+          "preview_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Present for pull-request preview lifecycle responses."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Preview hostname when a preview row is created or updated."
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Durable preview up/down job identifier when one was queued or attached."
+          },
+          "preview_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "building",
+              "live",
+              "failed",
+              "destroying",
+              "destroyed"
+            ]
+          }
+        }
+      },
+      "HeartbeatRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "Agent version string"
+          }
+        }
+      },
+      "AgentOk": {
+        "type": "object",
+        "required": [
+          "status",
+          "server_id"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "server_id": {
+            "type": "string"
+          }
+        }
+      },
+      "EnrollRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "One-time join token minted by the operator"
+          }
+        }
+      },
+      "EnrollResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "server_id",
+          "note"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "LogLine": {
+        "type": "object",
+        "required": [
+          "stream",
+          "line"
+        ],
+        "properties": {
+          "ts": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "stdout",
+              "stderr"
+            ]
+          },
+          "line": {
+            "type": "string"
+          }
+        }
+      },
+      "AppLogsResponse": {
+        "type": "object",
+        "required": [
+          "app",
+          "lines",
+          "truncated",
+          "max_bytes"
+        ],
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "const": 1048576
+          }
+        }
+      },
+      "ExecRequest": {
+        "type": "object",
+        "required": [
+          "argv"
+        ],
+        "properties": {
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeout_secs": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "maximum": 90
+          }
+        }
+      },
+      "ExecResponse": {
+        "type": "object",
+        "required": [
+          "exit_code",
+          "stdout",
+          "stderr",
+          "stdout_truncated",
+          "stderr_truncated",
+          "duration_ms",
+          "timeout_limit_secs"
+        ],
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "stdout_truncated": {
+            "type": "boolean"
+          },
+          "stderr_truncated": {
+            "type": "boolean"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "timeout_limit_secs": {
+            "type": "integer",
+            "const": 90
+          }
+        }
+      },
+      "DeployFailureSummary": {
+        "type": "object",
+        "required": [
+          "step",
+          "code",
+          "class",
+          "message"
+        ],
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "built",
+              "started",
+              "healthy",
+              "promoted",
+              "shadow",
+              "secrets",
+              "deployed",
+              "routed"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "config_invalid",
+              "image_pull_failed",
+              "build_failed",
+              "port_unavailable",
+              "container_start_failed",
+              "health_timeout",
+              "health_status",
+              "route_push_failed",
+              "credential_rejected",
+              "upstream_unreachable",
+              "preview.stuck",
+              "unknown"
+            ]
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "retryable",
+              "permanent",
+              "ambiguous",
+              "compensatable",
+              "needs_operator"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Bounded and redacted upstream diagnostic, when available."
+          }
+        }
+      },
+      "PreviewEnvironmentSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "base_app_id",
+          "source",
+          "branch",
+          "hostname",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "base_app_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shadow_app_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "cli"
+            ]
+          },
+          "repo": {
+            "type": "string",
+            "nullable": true
+          },
+          "pr_number": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit_sha": {
+            "type": "string",
+            "nullable": true
+          },
+          "built_commit_sha": {
+            "type": "string",
+            "nullable": true,
+            "description": "Exact revision represented by image_ref; may lag commit_sha during a synchronize build."
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "building",
+              "live",
+              "failed",
+              "destroying",
+              "destroyed"
+            ]
+          },
+          "image_ref": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "with_secrets": {
+            "type": "boolean",
+            "description": "Per-preview consent to copy active base-app secrets."
+          },
+          "failure": {
+            "$ref": "#/components/schemas/PreviewFailureReport",
+            "nullable": true
+          }
+        }
+      },
+      "PreviewFailureReport": {
+        "type": "object",
+        "required": [
+          "step",
+          "code",
+          "class",
+          "message"
+        ],
+        "properties": {
+          "step": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "hint": {
+            "type": "string",
+            "nullable": true
+          },
+          "upstream": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "x-protocol-endpoints": [
+    {
+      "path": "/mcp",
+      "protocol": "Model Context Protocol Streamable HTTP",
+      "implemented_revision": "2025-03-26",
+      "methods": [
+        "POST",
+        "GET",
+        "DELETE"
+      ],
+      "authentication": "Bearer token; Host and Origin validation; token-bound legacy sessions",
+      "openapi_operation": false,
+      "documentation": "docs/mcp.md",
+      "compatibility_warning": "Legacy lifecycle only. Not conformant to MCP 2026-07-28; migration to official rmcp SDK remains a release blocker."
+    }
+  ]
+}

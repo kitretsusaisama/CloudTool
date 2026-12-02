@@ -1,0 +1,355 @@
+# Formal Verification Pipeline (Delta Grade)
+# Prusti (ownership/traits), Creusot (deductive), Kani (model checking)
+
+name: Formal Verification
+
+on:
+  push:
+    branches: [main, delta-*]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * 1"  # Weekly Monday
+  workflow_dispatch:
+    inputs:
+      tool:
+        type: choice
+        description: Verification tool
+        options: [all, prusti, creusot, kani, cargo-proof]
+        default: all
+
+permissions:
+  contents: read
+  checks: write
+
+env:
+  RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build -Z deterministic"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # ============================================================
+  # Prusti: Ownership, Traits, Lifetimes, Basic Logic
+  # ============================================================
+  prusti:
+    name: Prusti Verification
+    runs-on: [self-hosted, formal-verifier, linux, x64]
+    timeout-minutes: 120
+    if: ${{ github.event.inputs.tool == 'all' || github.event.inputs.tool == 'prusti' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly-2024-10-10
+        with:
+          components: rust-src
+
+      - name: Install Prusti
+        run: |
+          cargo install prusti-dev --locked --version 2024.10
+
+      - name: Cache Prusti dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: prusti-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: prusti-${{ runner.os }}-
+
+      - name: Run Prusti on sovereign-core (core domain types)
+        run: |
+          cd crates/sovereign-core
+          cargo prusti \
+            --workspace \
+            --all-targets \
+            --crate-types lib,bin,test \
+            2>&1 | tee prusti-core.log
+
+      - name: Run Prusti on sovereign-storage-sqlite (storage port impls)
+        run: |
+          cd crates/sovereign-storage-sqlite
+          cargo prusti \
+            --workspace \
+            --all-targets \
+            --crate-types lib \
+            2>&1 | tee prusti-storage.log
+
+      - name: Run Prusti on sovereign-backup (backup use cases)
+        run: |
+          cd crates/sovereign-backup
+          cargo prusti \
+            --workspace \
+            --all-targets \
+            --crate-types lib \
+            2>&1 | tee prusti-backup.log
+
+      - name: Run Prusti on sovereign-update (update use cases)
+        run: |
+          cd crates/sovereign-update
+          cargo prusti \
+            --workspace \
+            --all-targets \
+            --crate-types lib \
+            2>&1 | tee prusti-update.log
+
+      - name: Run Prusti on sovereign (binary crate - limited)
+        run: |
+          cd crates/sovereign
+          cargo prusti \
+            --lib \
+            --tests \
+            2>&1 | tee prusti-binary.log
+
+      - name: Check Prusti results
+        run: |
+          for log in prusti-*.log; do
+            if grep -q "error\|failed" "$log"; then
+              echo "❌ Prusti verification failed in $log"
+              cat "$log"
+              exit 1
+            fi
+          done
+          echo "✅ All Prusti verifications passed"
+
+      - name: Upload Prusti logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prusti-logs
+          path: "**/prusti-*.log"
+          retention-days: 30
+
+  # ============================================================
+  # Creusot: Deductive Verification (Why3 backend)
+  # ============================================================
+  creusot:
+    name: Creusot Verification
+    runs-on: [self-hosted, formal-verifier, linux, x64]
+    timeout-minutes: 180
+    if: ${{ github.event.inputs.tool == 'all' || github.event.inputs.tool == 'creusot' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly-2024-10-10
+        with:
+          components: rust-src
+
+      - name: Install Why3 and Creusot
+        run: |
+          # Install Why3
+          sudo apt-get update && sudo apt-get install -y why3 why3-ide
+          # Install Creusot
+          cargo install creusot --locked --version 0.2
+
+      - name: Cache Creusot dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: creusot-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: creusot-${{ runner.os }}-
+
+      - name: Run Creusot on sovereign-core (runtime port)
+        run: |
+          cd crates/sovereign-core
+          cargo creusot \
+            --workspace \
+            --lib \
+            --tests \
+            2>&1 | tee creusot-core.log
+
+      - name: Run Creusot on sovereign-runtime-docker (container operations)
+        run: |
+          cd crates/sovereign-runtime-docker
+          cargo creusot \
+            --workspace \
+            --lib \
+            2>&1 | tee creusot-runtime.log
+
+      - name: Run Creusot on sovereign-secrets-age (secret encryption)
+        run: |
+          cd crates/sovereign-secrets-age
+          cargo creusot \
+            --workspace \
+            --lib \
+            2>&1 | tee creusot-secrets.log
+
+      - name: Check Creusot results
+        run: |
+          for log in creusot-*.log; do
+            if grep -q "error\|failed\|unproven" "$log"; then
+              echo "❌ Creusot verification failed in $log"
+              cat "$log"
+              exit 1
+            fi
+          done
+          echo "✅ All Creusot verifications passed"
+
+      - name: Upload Creusot logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: creusot-logs
+          path: "**/creusot-*.log"
+          retention-days: 30
+
+  # ============================================================
+  # Kani: Model Checking (CBMC backend)
+  # ============================================================
+  kani:
+    name: Kani Model Checking
+    runs-on: [self-hosted, formal-verifier, linux, x64]
+    timeout-minutes: 240
+    if: ${{ github.event.inputs.tool == 'all' || github.event.inputs.tool == 'kani' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly-2024-10-10
+        with:
+          components: rust-src
+
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version 0.2
+          cargo kani --setup
+
+      - name: Cache Kani dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: kani-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: kani-${{ runner.os }}-
+
+      - name: Run Kani on sovereign-core backup use cases
+        run: |
+          cd crates/sovereign-core
+          cargo kani \
+            --workspace \
+            --lib \
+            --tests \
+            --harness backup_create_atomicity \
+            --harness backup_verify_integrity \
+            --harness backup_restore_atomicity \
+            --harness rollback_state_machine \
+            --harness secret_rotation_atomicity \
+            2>&1 | tee kani-core.log
+
+      - name: Run Kani on sovereign-storage-sqlite (audit chain)
+        run: |
+          cd crates/sovereign-storage-sqlite
+          cargo kani \
+            --workspace \
+            --lib \
+            --harness audit_chain_integrity \
+            --harness audit_append_only \
+            --harness audit_merkle_root \
+            2>&1 | tee kani-storage.log
+
+      - name: Run Kani on sovereign-update (rollback state machine)
+        run: |
+          cd crates/sovereign-update
+          cargo kani \
+            --workspace \
+            --lib \
+            --harness rollback_state_machine \
+            --harness update_apply_atomicity \
+            --harness update_verify_signature \
+            2>&1 | tee kani-update.log
+
+      - name: Check Kani results
+        run: |
+          for log in kani-*.log; do
+            if grep -q "VERIFICATION FAILED\|UNWINDING\|assertion failed" "$log"; then
+              echo "❌ Kani model checking failed in $log"
+              cat "$log"
+              exit 1
+            fi
+          done
+          echo "✅ All Kani model checks passed"
+
+      - name: Upload Kani logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kani-logs
+          path: "**/kani-*.log"
+          retention-days: 30
+
+  # ============================================================
+  # Cargo-Proof: Proof Bundle Generation
+  # ============================================================
+  cargo-proof:
+    name: Proof Bundle Generation
+    needs: [prusti, creusot, kani]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cargo-proof
+        run: |
+          cargo install cargo-proof --locked --version 0.1
+
+      - name: Download verification logs
+        uses: actions/download-artifact@v4
+        with:
+          path: verification-logs
+
+      - name: Bundle all proofs
+        run: |
+          cargo proof bundle \
+            --prusti-logs verification-logs/prusti-core.log,verification-logs/prusti-storage.log,verification-logs/prusti-backup.log,verification-logs/prusti-update.log \
+            --creusot-logs verification-logs/creusot-core.log,verification-logs/creusot-runtime.log,verification-logs/creusot-secrets.log \
+            --kani-logs verification-logs/kani-core.log,verification-logs/kani-storage.log,verification-logs/kani-update.log \
+            --output proofs-${{ github.sha }}.tar.zst \
+            --format tar.zst
+
+      - name: Verify proof bundle
+        run: |
+          cargo proof verify proofs-${{ github.sha }}.tar.zst
+
+      - name: Upload proof bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: formal-proofs-${{ github.sha }}
+          path: proofs-${{ github.sha }}.tar.zst
+          retention-days: 90
+
+  # ============================================================
+  # Summary: Verification Gate
+  # ============================================================
+  verification-gate:
+    name: Verification Gate
+    needs: [prusti, creusot, kani, cargo-proof]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All verifications passed
+        run: |
+          echo "✅ Formal Verification Gate PASSED"
+          echo "   Prusti: Ownership, traits, lifetimes ✅"
+          echo "   Creusot: Deductive logic, contracts ✅"
+          echo "   Kani: Model checking, state machines ✅"
+          echo "   Proof bundle: Generated and verified ✅"
+          echo ""
+          echo "Delta Grade Formal Verification: COMPLETE"

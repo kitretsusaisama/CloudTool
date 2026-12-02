@@ -1,0 +1,57 @@
+[package]
+name = "sovereign-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Sovereign core use cases and domain types (hexagonal architecture)."
+
+[[bench]]
+name = "engine_tick"
+harness = false
+
+[[bench]]
+name = "reconcile_derive"
+harness = false
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+rand = { workspace = true }
+async-trait = { workspace = true }
+sqlx = { workspace = true }
+sha2 = "0.10"
+hmac = { workspace = true }
+base64 = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+# Deployment outcome/duration/rollback/health metrics are recorded at
+# the points of truth in the use cases (same precedent as the OIDC
+# crate emitting `sovereign_oidc_*` directly).
+metrics = { workspace = true }
+zeroize = { workspace = true }
+regex = "1.12"
+hex = { workspace = true }
+tempfile = "3"
+futures = "0.3"
+nix = { workspace = true }
+sovereign-faults = { path = "../sovereign-faults", default-features = false }
+
+[dev-dependencies]
+# Integration tests for the migrate use case (V0.1.0 → V0.5
+# master-key migration) need both adapters; they're dev-only
+# so the sovereign-core library stays adapter-agnostic.
+sovereign-storage-sqlite = { path = "../sovereign-storage-sqlite" }
+sovereign-secrets-age = { path = "../sovereign-secrets-age" }
+secrecy = { workspace = true }
+age = { workspace = true }
+proptest = { workspace = true }
+
+[features]
+default = []
+fault-injection = ["sovereign-faults/fault-injection"]

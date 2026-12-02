@@ -1,0 +1,34 @@
+name: P20 warm deploy qualification
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-p20-warm-deploy
+  cancel-in-progress: false
+
+jobs:
+  warm-deploy:
+    name: 20 warm deploys of a local 10 MB image
+    # Dedicated self-hosted runner must be disposable, have Docker and the
+    # Sovereign daemon configured, and carry a dedicated benchmark app.
+    runs-on: [self-hosted, linux, sovereign-perf-docker]
+    timeout-minutes: 45
+    env:
+      P20_CONFIRM_DISPOSABLE_HOST: "YES"
+      P20_WARM_DEPLOY_APP: ${{ vars.P20_WARM_DEPLOY_APP }}
+      P20_WARM_DEPLOY_IMAGE: ${{ vars.P20_WARM_DEPLOY_IMAGE }}
+      SOVEREIGN_PASSPHRASE: ${{ secrets.SOVEREIGN_PERF_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build optimized CLI
+        run: cargo build --locked --release -p sovereign
+      - name: Run 20 warm deploys and gate p50/p95
+        run: python3 scripts/bench-deploy-warm.py

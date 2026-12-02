@@ -1,0 +1,23 @@
+[
+  {
+    "node_id": "node-1",
+    "failure_domain": "region-a/zone-1/host-01",
+    "http_advertised_address": "ha-1.internal.example:4001",
+    "raft_advertised_address": "ha-1.internal.example:4002",
+    "join_addresses": ["ha-1.internal.example:4002", "ha-2.internal.example:4002", "ha-3.internal.example:4002"]
+  },
+  {
+    "node_id": "node-2",
+    "failure_domain": "region-a/zone-2/host-02",
+    "http_advertised_address": "ha-2.internal.example:4001",
+    "raft_advertised_address": "ha-2.internal.example:4002",
+    "join_addresses": ["ha-1.internal.example:4002", "ha-2.internal.example:4002", "ha-3.internal.example:4002"]
+  },
+  {
+    "node_id": "node-3",
+    "failure_domain": "region-b/zone-3/host-03",
+    "http_advertised_address": "ha-3.internal.example:4001",
+    "raft_advertised_address": "ha-3.internal.example:4002",
+    "join_addresses": ["ha-1.internal.example:4002", "ha-2.internal.example:4002", "ha-3.internal.example:4002"]
+  }
+]

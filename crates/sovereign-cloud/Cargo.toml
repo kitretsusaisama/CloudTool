@@ -1,0 +1,40 @@
+[package]
+name = "sovereign-cloud"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Cloud and bare-metal provider adapters for Sovereign V1.0 multi-server orchestration."
+
+[features]
+# Default features: bare-metal (always on) + Hetzner (lightweight REST API).
+# AWS / Azure / GCP / DigitalOcean / Oracle / Linode are feature-gated
+# because their SDKs add 3-8 MB each to the binary. Operators
+# compile with `--features full` to get all 7 clouds.
+default = ["bare", "hetzner", "aws", "azure", "gcp", "digitalocean", "oracle", "linode"]
+bare = []
+hetzner = ["dep:reqwest"]
+aws = ["dep:reqwest"]
+azure = ["dep:reqwest"]
+gcp = ["dep:reqwest"]
+digitalocean = ["dep:reqwest"]
+oracle = ["dep:reqwest"]
+linode = ["dep:reqwest"]
+full = ["bare", "hetzner", "aws", "azure", "gcp", "digitalocean", "oracle", "linode"]
+
+[dependencies]
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+reqwest = { workspace = true, optional = true }
+
+sovereign-core = { path = "../sovereign-core" }
+secrecy = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+zeroize = { workspace = true }
+wiremock = { workspace = true }

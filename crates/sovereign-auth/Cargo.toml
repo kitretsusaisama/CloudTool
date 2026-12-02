@@ -1,0 +1,35 @@
+﻿[package]
+name = "sovereign-auth"
+version = "0.6.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Authentication, RBAC, and token management for Sovereign."
+
+[dependencies]
+argon2 = { workspace = true }
+async-trait = "0.1"
+tracing = { workspace = true }
+rand = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+base64 = "0.22"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+subtle = { workspace = true }
+uuid = { workspace = true }
+rsa = { version = "0.9", features = ["sha2"] }
+
+sovereign-core = { path = "../sovereign-core" }
+
+[features]
+# Exposes `test_id_token` (a throwaway RS256 signer) to other crates'
+# test suites. Never enabled in a normal build.
+testing = []
+
+[dev-dependencies]
+tokio = { workspace = true }
+proptest = { workspace = true }
+
+sovereign-storage-sqlite = { path = "../sovereign-storage-sqlite" }
+

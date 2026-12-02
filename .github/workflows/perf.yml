@@ -1,0 +1,35 @@
+name: P20 nightly scale qualification
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-p20-nightly-scale
+  cancel-in-progress: false
+
+jobs:
+  storage-scale:
+    name: 10k-route and 1M-audit qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and run 10k-route benchmark
+        env:
+          P20_ROUTE_BENCH_APPS: "5000"
+        run: cargo bench --locked -p sovereign-storage-sqlite --bench route_derive
+      - name: Build and run 1M-audit benchmark
+        env:
+          P20_AUDIT_ROWS: "1000000"
+        run: cargo bench --locked -p sovereign-storage-sqlite --bench audit_query
+      - name: Build and run 100k deployment-list benchmark
+        env:
+          P20_DEPLOYMENT_ROWS: "100000"
+        run: cargo bench --locked -p sovereign-storage-sqlite --bench deployment_list

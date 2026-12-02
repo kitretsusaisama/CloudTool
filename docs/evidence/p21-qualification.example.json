@@ -1,0 +1,42 @@
+{
+  "schema": "sovereign-p21-qualification/1",
+  "run": {
+    "run_id": "REPLACE-WITH-UNIQUE-RUN-ID",
+    "rqlite_version": "10.7.4",
+    "started_at_utc": "1970-01-01T00:00:00Z",
+    "completed_at_utc": "1970-01-01T00:00:00Z",
+    "git_revision": "REPLACE_WITH_COMMIT"
+  },
+  "environment": {
+    "live_cluster": false,
+    "node_count": 0,
+    "nodes": [],
+    "p20_g5_closed": false,
+    "p11_g3_closed": false
+  },
+  "scenarios": [
+    { "id": "leader_loss_before_ack", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "leader_loss_after_ack", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "follower_loss", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "two_voter_loss", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "partition_2_1", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "node_rejoin_catchup", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "crash_after_job_claim", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "crash_after_external_effect", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "stale_worker_fencing", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "cert_rotation", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "invalid_certificate_rejected", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "address_change_refusal", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "membership_without_quorum_refusal", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "backup_restore_integrity", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "stale_epoch_rejected", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "schema_mismatch_rejected", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] },
+    { "id": "mixed_load_72h", "status": "not_run", "started_at_utc": "1970-01-01T00:00:00Z", "completed_at_utc": "1970-01-01T00:00:00Z", "artifacts": [] }
+  ],
+  "reviewers": [],
+  "signoff": {
+    "approved": false,
+    "approver": "",
+    "approved_at_utc": "1970-01-01T00:00:00Z"
+  }
+}

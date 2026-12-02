@@ -1,0 +1,28 @@
+[package]
+name = "sovereign-proxy-nginx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Nginx reverse-proxy adapter (generated vhosts, validated candidate apply, graceful reload)."
+
+[dependencies]
+sovereign-core = { path = "../sovereign-core" }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+metrics = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["process"] }
+tracing = { workspace = true }
+hex = "0.4"
+nix = { workspace = true }
+libc = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+uuid = { workspace = true }

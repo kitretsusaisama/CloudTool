@@ -1,0 +1,19 @@
+[package]
+name = "sovereign-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Sovereign web UI (HTMX + axum, single-binary, localhost-first)."
+
+[dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+reqwest = { workspace = true }
+
+sovereign-proto = { path = "../sovereign-proto" }
+
+[dev-dependencies]
+tower = { workspace = true }

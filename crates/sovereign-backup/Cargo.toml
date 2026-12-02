@@ -1,0 +1,20 @@
+[package]
+name = "sovereign-backup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Backup adapter: filesystem snapshots, integrity verify, restore drill."
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+async-trait = "0.1"
+uuid = { workspace = true }
+reqwest = { workspace = true }
+sovereign-core = { path = "../sovereign-core", version = "0.1.0" }
+
+[dev-dependencies]
+tempfile = "3"

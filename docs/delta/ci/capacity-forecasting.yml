@@ -1,0 +1,244 @@
+# Capacity Forecasting & Auto-Tune Pipeline (Delta Grade)
+# ML-based forecasting with formal bounds, auto-optimization
+
+name: Capacity Forecasting & Auto-Tune
+
+on:
+  push:
+    branches: [main, delta-*]
+  schedule:
+    - cron: "0 6 * * *"  # Daily 6 AM
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Forecasting mode
+        options: [forecast, optimize, verify-bounds, all]
+        default: all
+      horizon:
+        type: string
+        description: Forecast horizon
+        default: "30d"
+      confidence:
+        type: string
+        description: Confidence level
+        default: "0.95"
+
+permissions:
+  contents: read
+  checks: write
+  issues: write
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build -Z deterministic"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # ============================================================
+  # Capacity Forecasting
+  # ============================================================
+  forecast:
+    name: Capacity Forecast
+    runs-on: [self-hosted, delta-ml, linux, x64]
+    timeout-minutes: 60
+    if: ${{ github.event.inputs.mode == 'all' || github.event.inputs.mode == 'forecast' || github.event_name != 'workflow_dispatch' }}
+    outputs:
+      forecast-path: ${{ steps.forecast.outputs.forecast-path }}
+      alerts: ${{ steps.forecast.outputs.alerts }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Nix
+        uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = true
+
+      - name: Build sovereign-delta
+        run: |
+          nix build .#sovereign-delta-x86_64-unknown-linux-musl --out-link result
+
+      - name: Run capacity forecast
+        id: forecast
+        run: |
+          HORIZON="${{ github.event.inputs.horizon }}"
+          CONFIDENCE="${{ github.event.inputs.confidence }}"
+          
+          sovereign delta capacity forecast \
+            --horizon "$HORIZON" \
+            --confidence "$CONFIDENCE" \
+            --formal-bounds \
+            --output forecast-$(date -u +%Y%m%d).json \
+            2>&1 | tee capacity-forecast.log
+          
+          FORECAST_FILE="forecast-$(date -u +%Y%m%d).json"
+          echo "forecast-path=$FORECAST_FILE" >> $GITHUB_OUTPUT
+          
+          # Check for alerts
+          ALERTS=$(jq '.alerts | length' "$FORECAST_FILE")
+          echo "alerts=$ALERTS" >> $GITHUB_OUTPUT
+
+      - name: Upload forecast
+        uses: actions/upload-artifact@v4
+        with:
+          name: capacity-forecast-$(date -u +%Y%m%d)
+          path: |
+            forecast-*.json
+            capacity-forecast.log
+          retention-days: 90
+
+      - name: Check for capacity alerts
+        run: |
+          ALERTS="${{ steps.forecast.outputs.alerts }}"
+          if [ "$ALERTS" -gt 0 ]; then
+            echo "⚠️ Capacity alerts detected: $ALERTS"
+            cat forecast-*.json | jq '.alerts[]'
+            
+            # Create GitHub issues for critical alerts
+            cat forecast-*.json | jq -r '.alerts[] | select(.severity == "critical") | "Capacity Alert: \(.resource) - \(.message)"' | while read alert; do
+              gh issue create \
+                --title "$alert" \
+                --body "Automated capacity alert from Delta Grade forecasting.\n\nDetails:\n\`\`\`json\n$(cat forecast-*.json | jq '.alerts[] | select(.severity == "critical")')\n\`\`\`" \
+                --label "capacity,critical,automated" \
+                || true
+            done
+          else
+            echo "✅ No capacity alerts"
+          fi
+
+  # ============================================================
+  # Auto-Optimize Resources
+  # ============================================================
+  optimize:
+    name: Auto-Optimize Resources
+    needs: forecast
+    runs-on: [self-hosted, delta-ml, linux, x64]
+    timeout-minutes: 60
+    if: ${{ github.event.inputs.mode == 'all' || github.event.inputs.mode == 'optimize' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Nix
+        uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = true
+
+      - name: Build sovereign-delta
+        run: |
+          nix build .#sovereign-delta-x86_64-unknown-linux-musl --out-link result
+
+      - name: Download forecast
+        uses: actions/download-artifact@v4
+        with:
+          name: capacity-forecast-$(date -u +%Y%m%d)
+          path: forecast
+
+      - name: Run auto-optimization
+        run: |
+          sovereign delta capacity optimize \
+            --forecast forecast/forecast-*.json \
+            --apply-recommendations \
+            --require-approval \
+            --max-change 0.2 \
+            --dry-run \
+            2>&1 | tee capacity-optimize.log
+          
+          # Check if any recommendations were made
+          RECOMMENDATIONS=$(grep "Recommendation:" capacity-optimize.log | wc -l)
+          echo "Recommendations generated: $RECOMMENDATIONS"
+          
+          if [ "$RECOMMENDATIONS" -gt 0 ]; then
+            echo "⚠️ Optimization recommendations generated (dry-run mode)"
+            grep "Recommendation:" capacity-optimize.log
+          else
+            echo "✅ No optimization needed"
+          fi
+
+      - name: Upload optimization results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capacity-optimization
+          path: capacity-optimize.log
+          retention-days: 90
+
+  # ============================================================
+  # Formal Bounds Verification
+  # ============================================================
+  verify-bounds:
+    name: Verify Formal Bounds
+    runs-on: [self-hosted, formal-verifier, linux, x64]
+    timeout-minutes: 120
+    if: ${{ github.event.inputs.mode == 'all' || github.event.inputs.mode == 'verify-bounds' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly-2024-10-10
+        with:
+          components: rust-src
+
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version 0.2
+          cargo kani --setup
+
+      - name: Run formal bounds verification
+        run: |
+          cd crates/sovereign-ml
+          cargo kani \
+            --workspace \
+            --lib \
+            --harness forecast_soundness \
+            --harness bounds_monotonicity \
+            --harness confidence_intervals \
+            2>&1 | tee kani-bounds.log
+
+      - name: Check Kani results
+        run: |
+          if grep -q "VERIFICATION FAILED\|UNWINDING\|assertion failed" kani-bounds.log; then
+            echo "❌ Formal bounds verification failed!"
+            cat kani-bounds.log
+            exit 1
+          fi
+          echo "✅ Formal bounds verified: forecast soundness, monotonicity, confidence intervals"
+
+      - name: Upload bounds verification log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: formal-bounds-verification
+          path: kani-bounds.log
+          retention-days: 90
+
+  # ============================================================
+  # Capacity Gate
+  # ============================================================
+  capacity-gate:
+    name: Capacity Gate
+    needs: [forecast, optimize, verify-bounds]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Capacity forecasting complete
+        run: |
+          echo "✅ Capacity Forecasting Gate PASSED"
+          echo "   Forecast generated: ${{ needs.forecast.outputs.forecast-path }}"
+          echo "   Alerts: ${{ needs.forecast.outputs.alerts }}"
+          echo "   Optimization: Dry-run complete"
+          echo "   Formal bounds: Verified ✅"
+          echo ""
+          echo "Delta Grade Capacity Forecasting: COMPLETE"

@@ -1,0 +1,27 @@
+[package]
+name = "sovereign-proxy-activation-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Private mTLS framed-RPC listener for authenticated remote proxy activation."
+
+[dependencies]
+async-trait = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+tokio-util = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }
+libc = { workspace = true }
+zeroize = { workspace = true }
+sovereign-core = { path = "../sovereign-core", version = "0.1.0" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tempfile = "3"

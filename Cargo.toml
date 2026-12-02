@@ -1,0 +1,154 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sovereign",
+    "crates/sovereign-core",
+    "crates/sovereign-build",
+    "crates/sovereign-runtime-docker",
+    "crates/sovereign-runtime-api",
+    "crates/sovereign-runtime-host",
+    "crates/sovereign-runtime-cgroup",
+    "crates/sovereign-runtime-image",
+    "crates/sovereign-runtime-rootfs",
+    "crates/sovereign-runtime-client",
+    "crates/sovereign-runtime-broker",
+    "crates/sovereign-runtime-agent",
+    "crates/sovereign-proxy-caddy",
+    "crates/sovereign-proxy-nginx",
+    "crates/sovereign-proxy-snapshot",
+    "crates/sovereign-proxy-host-controller",
+    "crates/sovereign-proxy-activation-server",
+    "crates/sovereign-secrets-age",
+    "crates/sovereign-storage-sqlite",
+    "crates/sovereign-ha",
+    "crates/sovereign-policy-rego",
+    "crates/sovereign-backup",
+    "crates/sovereign-notify",
+    "crates/sovereign-observability",
+    "crates/sovereign-proto",
+    "crates/sovereign-doctor",
+    "crates/sovereign-update",
+    "crates/sovereign-systemd",
+    "crates/sovereign-le",
+    "crates/sovereign-pack",
+    "crates/sovereign-git",
+    "crates/sovereign-chatops",
+    "crates/sovereign-auth",
+    "crates/sovereign-cloud",
+    "crates/sovereign-tui",
+    "crates/sovereign-ui",
+    "crates/sovereign-mcp",
+    "crates/sovereign-dr",
+    "crates/sovereign-faults",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/sovereignruntime/sovereign"
+homepage = "https://sovereignruntime.dev"
+authors = ["Sovereign Application Runtime Contributors"]
+keywords = ["paas", "deployment", "self-hosted", "sovereign", "cli"]
+categories = ["command-line-utilities", "deployment", "web-programming::http-server"]
+publish = false
+
+[workspace.dependencies]
+# Locked versions for direct dependencies — see docs/tech-stack.md §1.
+# Aligned to crates.io reality as of 2026-06-04 (the spec was written for an
+# earlier set; the actual versions in this workspace are pinned to the
+# latest stable that meets the locked-API contract).
+tokio = { version = "1.52", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
+axum = { version = "0.8", features = ["macros", "tracing"] }
+tower = { version = "0.5", features = ["util", "limit"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "limit"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "macros", "migrate", "json", "uuid", "chrono"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+clap = { version = "4.6", features = ["derive", "env", "string"] }
+clap_complete = "4.6"
+clap_mangen = "0.2"
+async-trait = "0.1"
+figment = { version = "0.10", features = ["toml", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json", "registry"] }
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.16", default-features = false }
+thiserror = "2"
+anyhow = "1"
+ratatui = "0.30"
+crossterm = "0.28"
+age = "0.11"
+argon2 = "0.5"
+rand = "0.8"
+chacha20poly1305 = "0.10"
+secrecy = "0.10"
+zeroize = { version = "1", features = ["zeroize_derive"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+bollard = { version = "0.18", default-features = false, features = ["pipe", "http"] }
+mimalloc = { version = "0.1", default-features = false }
+jemallocator = "0.5"
+nix = { version = "0.29", features = ["fs", "process", "signal", "term", "user"] }
+libc = "0.2"
+tar = ">=0.4.46, <0.5"
+flate2 = "1.1"
+notify = "7"
+zstd = { version = "0.13", default-features = false, features = [] }
+sha2 = "0.10"
+regorus = { version = "=0.15.0", default-features = false, features = ["std", "regex"] }
+hmac = "0.12"
+hex = "0.4"
+wiremock = "0.6"
+subtle = "2"
+base64 = "0.22"
+ring = "0.17.14"
+rpassword = "7"
+proptest = "1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+incremental = false
+
+[profile.release.package."*"]
+opt-level = "z"
+
+[profile.dist]
+inherits = "release"
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 0
+# `line-tables-only` instead of full DWARF: full debuginfo turned every
+# test-binary link into a multi-GB write, enough to exhaust small dev
+# disks mid-run ("no space on device" bombs inside rustc-LLVM). Line
+# tables keep backtrace line numbers (the panic hook prints locations
+# from the payload, not DWARF) at a fraction of the size.
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 0
+debug = "line-tables-only"
+
+[workspace.metadata.cargo-dist]
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+installers = ["shell", "deb", "rpm", "apk", "homebrew"]
+publish-jobs = ["release"]

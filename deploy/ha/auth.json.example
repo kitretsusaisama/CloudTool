@@ -1,0 +1,42 @@
+[
+  {
+    "username": "sovereign-health",
+    "password": "REPLACE_WITH_A_UNIQUE_RANDOM_SECRET",
+    "perms": ["status", "ready"]
+  },
+  {
+    "username": "sovereign-join",
+    "password": "REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET",
+    "perms": ["join"]
+  },
+  {
+    "username": "sovereign-replica-join",
+    "password": "REPLACE_WITH_ANOTHER_UNIQUE_RANDOM_SECRET",
+    "perms": ["join-read-only"]
+  },
+  {
+    "username": "sovereign-membership",
+    "password": "REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET",
+    "perms": ["status", "ready", "promote", "demote", "remove"]
+  },
+  {
+    "username": "sovereign-data",
+    "password": "REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET",
+    "perms": ["status", "query", "execute"]
+  },
+  {
+    "username": "sovereign-backup",
+    "password": "REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET",
+    "perms": ["status", "backup"]
+  },
+  {
+    "username": "sovereign-load",
+    "password": "REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET",
+    "perms": ["status", "query", "execute", "load"]
+  },
+  {
+    "username": "sovereign-admin",
+    "password": "REPLACE_WITH_AN_OFFLINE_BREAK_GLASS_SECRET",
+    "perms": ["all"]
+  }
+]

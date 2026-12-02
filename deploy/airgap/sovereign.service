@@ -1,0 +1,64 @@
+[Unit]
+Description=Sovereign Application Runtime (air-gapped profile)
+Documentation=file:///usr/share/doc/sovereign/air-gapped-install.md
+Requires=sovereign-caddy.service
+After=sovereign-caddy.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=30
+User=sovereign
+Group=sovereign
+WorkingDirectory=/var/lib/sovereign
+Environment=CADDY_ADMIN_URL=http://127.0.0.1:2019
+Environment=SOVEREIGN_DATA_DIR=/var/lib/sovereign
+ExecStart=/usr/bin/sovereign daemon start --config /etc/sovereign/sovereign.toml
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+MemoryMax=512M
+TasksMax=2048
+TimeoutStopSec=30
+KillMode=mixed
+KillSignal=SIGTERM
+UMask=0027
+StateDirectory=sovereign
+StateDirectoryMode=0750
+LogsDirectory=sovereign
+LogsDirectoryMode=0750
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/sovereign /var/log/sovereign
+
+# Deny public egress while retaining loopback and private-site traffic for
+# the local Caddy admin API, private agents, and HA peers. These rules filter
+# both ingress source and egress destination IPs. They depend on systemd
+# cgroup-BPF IP filtering; the installer and qualification workflow verify
+# that this is supported on the target host.
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=10.0.0.0/8
+IPAddressAllow=172.16.0.0/12
+IPAddressAllow=192.168.0.0/16
+IPAddressAllow=fc00::/7
+IPAddressAllow=fe80::/10
+
+[Install]
+WantedBy=multi-user.target

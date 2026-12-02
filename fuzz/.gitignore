@@ -1,0 +1,12 @@
+# Build output (cargo-fuzz builds into the workspace target/ normally,
+# but guard against a local fuzz/target too).
+target/
+
+# Crash/timeout reproducers. A file here means an open defect: fix it,
+# then it disappears. Never commit these as "expected" failures.
+artifacts/
+
+# Coverage reports are regenerated on demand.
+coverage/
+
+# Keep corpus/ — the seeds and coverage-increasing inputs are the point.

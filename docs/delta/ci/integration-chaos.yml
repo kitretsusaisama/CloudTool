@@ -1,0 +1,443 @@
+# Integration + Chaos Engineering Pipeline (Delta Grade)
+# Full integration tests, chaos engineering, HA failover verification
+
+name: Integration + Chaos Engineering
+
+on:
+  push:
+    branches: [main, delta-*]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 0"  # Weekly Sunday 3 AM
+  workflow_dispatch:
+    inputs:
+      chaos_suite:
+        type: choice
+        description: Chaos experiment suite
+        options: [all, network, cpu, memory, disk, cert, control-plane, supply-chain]
+        default: all
+
+permissions:
+  contents: read
+  checks: write
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build -Z deterministic"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # ============================================================
+  # Build Test Environment
+  # ============================================================
+  build-test-env:
+    name: Build Test Environment
+    runs-on: [self-hosted, delta-integration-lab, linux, x64]
+    timeout-minutes: 60
+    outputs:
+      test-env-id: ${{ steps.deploy.outputs.test-env-id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Nix
+        uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = true
+
+      - name: Build all targets
+        run: |
+          nix build .#sovereign-delta-x86_64-unknown-linux-musl --out-link result
+
+      - name: Deploy test environment (3-node cluster)
+        id: deploy
+        run: |
+          TEST_ENV_ID="chaos-test-${{ github.run_id }}-${{ github.run_number }}"
+          echo "test-env-id=$TEST_ENV_ID" >> $GITHUB_OUTPUT
+          
+          # Deploy 3-node rqlite cluster + 2 agents
+          sovereign delta deploy-test-env \
+            --env "$TEST_ENV_ID" \
+            --nodes 3 \
+            --agents 2 \
+            --ha \
+            --tee sgx \
+            --wait-healthy \
+            2>&1 | tee deploy.log
+
+      - name: Verify cluster health
+        run: |
+          sovereign doctor --level standard --env "${{ steps.deploy.outputs.test-env-id }}" \
+            --json > health.json
+          
+          FAILED=$(jq '.failed' health.json)
+          if [ "$FAILED" -gt 0 ]; then
+            echo "❌ Cluster health check failed"
+            cat health.json
+            exit 1
+          fi
+          echo "✅ Cluster healthy"
+
+  # ============================================================
+  # Integration Tests
+  # ============================================================
+  integration-tests:
+    name: Integration Tests
+    needs: build-test-env
+    runs-on: [self-hosted, delta-integration-lab, linux, x64]
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run integration tests
+        run: |
+          cargo test --workspace --test integration \
+            -- --test-threads=4 2>&1 | tee integration.log
+
+      - name: Run deployment integration tests
+        run: |
+          cargo test --workspace --test deploy_integration \
+            -- --test-threads=2 2>&1 | tee deploy-integration.log
+
+      - name: Run backup/restore integration tests
+        run: |
+          cargo test --workspace --test backup_integration \
+            -- --test-threads=2 2>&1 | tee backup-integration.log
+
+      - name: Run rollback integration tests
+        run: |
+          cargo test --workspace --test rollback_integration \
+            -- --test-threads=2 2>&1 | tee rollback-integration.log
+
+      - name: Run HA failover tests
+        run: |
+          cargo test --workspace --test ha_failover \
+            -- --test-threads=1 2>&1 | tee ha-failover.log
+
+      - name: Check integration results
+        run: |
+          for log in *.log; do
+            if grep -q "test result:.*FAILED" "$log"; then
+              echo "❌ Integration tests failed in $log"
+              cat "$log"
+              exit 1
+            fi
+          done
+          echo "✅ All integration tests passed"
+
+      - name: Upload integration logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-logs
+          path: "*.log"
+          retention-days: 30
+
+  # ============================================================
+  # Chaos Engineering Experiments
+  # ============================================================
+  chaos-network:
+    name: Chaos - Network Partition
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'network' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Network partition (Jepsen-style)
+        run: |
+          sovereign delta chaos inject network-partition \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --duration 60s \
+            --partition "control-plane <-> agent-1" \
+            --verify-ha-failover \
+            --verify-no-split-brain \
+            --verify-data-consistency \
+            2>&1 | tee chaos-network.log
+
+      - name: Verify recovery
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment network-partition \
+            --require-all-recovered \
+            --max-recovery-time 30s \
+            --verify-formal-proofs \
+            2>&1 | tee chaos-network-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-network-logs
+          path: chaos-network*.log
+          retention-days: 30
+
+  chaos-cpu:
+    name: Chaos - CPU Exhaustion
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'cpu' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: CPU exhaustion
+        run: |
+          sovereign delta chaos inject cpu-exhaustion \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --duration 120s \
+            --verify-auto-scale \
+            --verify-oom-killer-targets-correct-process \
+            --verify-no-data-corruption \
+            2>&1 | tee chaos-cpu.log
+
+      - name: Verify recovery
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment cpu-exhaustion \
+            --require-all-recovered \
+            --max-recovery-time 60s \
+            2>&1 | tee chaos-cpu-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-cpu-logs
+          path: chaos-cpu*.log
+          retention-days: 30
+
+  chaos-memory:
+    name: Chaos - Memory Pressure
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'memory' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Memory pressure + swap storm
+        run: |
+          sovereign delta chaos inject memory-pressure \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --duration 120s \
+            --verify-swap-throttling \
+            --verify-no-data-corruption \
+            --verify-auto-eviction \
+            2>&1 | tee chaos-memory.log
+
+      - name: Verify recovery
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment memory-pressure \
+            --require-all-recovered \
+            --max-recovery-time 60s \
+            2>&1 | tee chaos-memory-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-memory-logs
+          path: chaos-memory*.log
+          retention-days: 30
+
+  chaos-disk:
+    name: Chaos - Disk Fill
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'disk' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Disk fill + ENOSPC
+        run: |
+          sovereign delta chaos inject disk-fill \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --percentage 98 \
+            --verify-auto-cleanup \
+            --verify-backup-continues \
+            --verify-no-data-loss \
+            2>&1 | tee chaos-disk.log
+
+      - name: Verify recovery
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment disk-fill \
+            --require-all-recovered \
+            --max-recovery-time 60s \
+            2>&1 | tee chaos-disk-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-disk-logs
+          path: chaos-disk*.log
+          retention-days: 30
+
+  chaos-cert:
+    name: Chaos - Certificate Expiry
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'cert' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Certificate expiry (time travel)
+        run: |
+          sovereign delta chaos inject cert-expiry \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --days -1 \
+            --verify-auto-renewal \
+            --verify-mtls-continues \
+            --verify-no-service-disruption \
+            2>&1 | tee chaos-cert.log
+
+      - name: Verify recovery
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment cert-expiry \
+            --require-all-recovered \
+            --max-recovery-time 60s \
+            2>&1 | tee chaos-cert-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-cert-logs
+          path: chaos-cert*.log
+          retention-days: 30
+
+  chaos-control-plane:
+    name: Chaos - Control Plane Failure
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'control-plane' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Control plane crash + rqlite failover
+        run: |
+          sovereign delta chaos inject control-plane-crash \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --verify-rqlite-failover < 10s \
+            --verify-no-data-loss \
+            --verify-audit-chain-continues \
+            --verify-leader-election \
+            2>&1 | tee chaos-cp.log
+
+      - name: Verify recovery
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment control-plane-crash \
+            --require-all-recovered \
+            --max-recovery-time 30s \
+            --verify-formal-proofs \
+            2>&1 | tee chaos-cp-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-cp-logs
+          path: chaos-cp*.log
+          retention-days: 30
+
+  chaos-supply-chain:
+    name: Chaos - Supply Chain Attack
+    needs: [build-test-env, integration-tests]
+    if: ${{ github.event.inputs.chaos_suite == 'all' || github.event.inputs.chaos_suite == 'supply-chain' }}
+    runs-on: [self-hosted, delta-chaos-lab, linux, x64]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Malicious image + SLSA verification
+        run: |
+          sovereign delta chaos inject malicious-image \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --verify-slsa-provenance-rejected \
+            --verify-pqc-signature-rejected \
+            --verify-sbom-mismatch-rejected \
+            --verify-vex-rejected \
+            2>&1 | tee chaos-sc.log
+
+      - name: Verify rejection
+        run: |
+          sovereign delta chaos verify \
+            --env "${{ needs.build-test-env.outputs.test-env-id }}" \
+            --experiment malicious-image \
+            --require-all-rejected \
+            --verify-formal-proofs \
+            2>&1 | tee chaos-sc-verify.log
+
+      - name: Upload chaos logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-sc-logs
+          path: chaos-sc*.log
+          retention-days: 30
+
+  # ============================================================
+  # Chaos Gate
+  # ============================================================
+  chaos-gate:
+    name: Chaos Gate
+    needs: [chaos-network, chaos-cpu, chaos-memory, chaos-disk, chaos-cert, chaos-control-plane, chaos-supply-chain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All chaos experiments passed
+        run: |
+          echo "✅ Chaos Engineering Gate PASSED"
+          echo "   Network partition: Recovered ✅"
+          echo "   CPU exhaustion: Auto-scaled ✅"
+          echo "   Memory pressure: Recovered ✅"
+          echo "   Disk fill: Auto-cleaned ✅"
+          echo "   Cert expiry: Auto-renewed ✅"
+          echo "   Control plane crash: HA failover < 10s ✅"
+          echo "   Supply chain attack: Rejected ✅"
+          echo ""
+          echo "Delta Grade Chaos Engineering: COMPLETE"

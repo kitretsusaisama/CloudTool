@@ -1,0 +1,49 @@
+# Build artifacts
+/target/
+*.pdb
+
+# Backup files
+*.bak
+*~
+*.swp
+Cargo.lock.bak
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.qoder/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local config
+.env
+.env.local
+*.local.toml
+
+# CI
+/coverage/
+/lcov.info
+/tarpaulin-report.html
+
+# Mutation testing (cargo-mutants scratch output; never commit)
+/mutants.out/
+/mutants.out.old/
+
+# Log files (build/test scratch output; never commit)
+*.log
+
+# Secrets (never commit)
+/etc/sovereign/
+/var/lib/sovereign/
+
+# Distribution
+/dist/
+*.tar.xz
+*.tar.gz
+
+# Python verification artifacts
+__pycache__/
+*.py[cod]

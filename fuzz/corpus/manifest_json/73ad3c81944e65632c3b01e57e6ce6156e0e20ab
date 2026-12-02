@@ -1,0 +1,14 @@
+{
+  "app": "fuzz-seed",
+  "version": "0.1.0",
+  "runtime": "native",
+  "image_r_path": "/health",
+  "port": 8080,
+
+  "health_path": "/health",
+  "port": 8080,
+  "env": {},
+  "created_at": 1717785600,
+  "built_by": "gen_corpus"
+ "built_by": "gen_corpus"
+}

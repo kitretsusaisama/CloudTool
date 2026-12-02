@@ -1,0 +1,9 @@
+{
+  "app": "fuzz-seed",
+  "version": "0.1.0",
+  "runtimeeajth_path": "/health",
+  "port": 8080,
+  "env": { "runtime": "native",
+  "ima  "ru": "/health",
+  "plt_by": "gen_corpus"
+}

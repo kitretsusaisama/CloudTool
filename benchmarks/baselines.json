@@ -1,0 +1,42 @@
+{
+  "_meta": {
+    "schema_version": 1,
+    "drift_limit_percent": 25,
+    "recording_policy": "recorded_ns and commit remain null until scripts/bench-record.sh is run on a qualified, stable host; never populate from estimates"
+  },
+  "state_transitions": {
+    "budget_ns": 1000,
+    "recorded_ns": null,
+    "commit": null
+  },
+  "cli_cold_start": {
+    "budget_ns": 10000000,
+    "recorded_ns": null,
+    "commit": null
+  },
+  "engine_idle_tick": {
+    "budget_ns": 5000000,
+    "recorded_ns": null,
+    "commit": null
+  },
+  "engine_dispatch_100": {
+    "budget_ns": 150000000,
+    "recorded_ns": null,
+    "commit": null
+  },
+  "engine_dispatch_1000": {
+    "budget_ns": 1500000000,
+    "recorded_ns": null,
+    "commit": null
+  },
+  "reconcile_derive_1": {
+    "budget_ns": 10000000,
+    "recorded_ns": null,
+    "commit": null
+  },
+  "reconcile_derive_1000": {
+    "budget_ns": 500000000,
+    "recorded_ns": null,
+    "commit": null
+  }
+}

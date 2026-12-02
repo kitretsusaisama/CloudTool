@@ -1,0 +1,24 @@
+[package]
+name = "sovereign-le"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["letsencrypt", "acme", "certbot", "tls", "certificates"]
+categories = ["command-line-utilities", "cryptography"]
+publish = false
+description = "Let's Encrypt certificate issuance and renewal for Sovereign (certbot wrapper, renewal timer, DNS-01 providers)."
+
+[dependencies]
+async-trait = "0.1"
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true }

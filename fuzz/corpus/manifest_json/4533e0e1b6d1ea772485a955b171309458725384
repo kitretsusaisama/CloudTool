@@ -1,0 +1,14 @@
+{
+  "app": "fuzz-seed",
+  "version": "0.1.0",
+  "runtime": "native",
+  "image_ref": null,
+  "binary_path": "binary",
+  "systemd_exec": null,
+  "health_path": "/health",
+  "port": 7453,
+  "Env": {},
+  "cy",
+  "systemd_exec": null,
+  "heay": "gen_corpus"
+}

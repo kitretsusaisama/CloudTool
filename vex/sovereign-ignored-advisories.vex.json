@@ -1,0 +1,64 @@
+{
+  "document": {
+    "vex_version": "0.1",
+    "id": "https://sovereignruntime.dev/vex/sovereign-ignored-advisories",
+    "author": {
+      "name": "Sovereign Application Runtime Contributors",
+      "email": "security@sovereignruntime.dev"
+    },
+    "timestamp": "2026-10-10T00:00:00Z",
+    "last_updated": "2026-10-10T00:00:00Z",
+    "version": "1.0.0"
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "name": "sovereign-workspace",
+        "product": {
+          "name": "Sovereign Application Runtime (workspace)",
+          "product_id": "pkg:cargo/sovereign-workspace@0.1.0"
+        }
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "RUSTSEC-2023-0071",
+      "title": "RSA Marvin Attack timing sidechannel",
+      "description": "rsa 0.9.x is vulnerable to the Marvin Attack (timing sidechannel). No fix is planned for the 0.9.x series.",
+      "source": {
+        "name": "RustSec Advisory Database",
+        "url": "https://rustsec.org/advisories/RUSTSEC-2023-0071"
+      },
+      "severity": "MEDIUM",
+      "products": [
+        {
+          "product_id": "pkg:cargo/rsa@0.9.10",
+          "status": "not_affected",
+          "justification": "code_not_present",
+          "notes": "rsa 0.9.10 appears in Cargo.lock only via sqlx-mysql, an optional sqlx backend that is not enabled. This workspace enables sqlx features [runtime-tokio-rustls, sqlite, macros, migrate, json, uuid, chrono]; mysql is not among them, so sqlx-mysql (and rsa) is never compiled or linked into any artifact. `cargo tree -i rsa` prints nothing. The product speaks SQLite only; MySQL, if used at all, is an external daemon outside this build.",
+          "timestamp": "2026-10-10T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "RUSTSEC-2026-0173",
+      "title": "proc-macro-error2 is unmaintained",
+      "description": "proc-macro-error2 is unmaintained. No upstream fix is expected.",
+      "source": {
+        "name": "RustSec Advisory Database",
+        "url": "https://rustsec.org/advisories/RUSTSEC-2026-0173"
+      },
+      "severity": "NONE",
+      "products": [
+        {
+          "product_id": "pkg:cargo/proc-macro-error2@2.0.1",
+          "status": "not_affected",
+          "justification": "not_reachable",
+          "notes": "Transitive dependency via age -> i18n-embed-fl. It is a proc-macro helper crate: its code runs at compile time to produce error-reporting macros and contributes no runtime code paths to the sovereign binary. It is flagged unmaintained, not vulnerable; there is no safe upgrade, and the maintenance risk is bounded to the build host.",
+          "timestamp": "2026-10-10T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

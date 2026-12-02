@@ -1,0 +1,27 @@
+[package]
+name = "sovereign-runtime-broker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Privileged local broker for Sovereign native runtime operations."
+
+[[bin]]
+name = "sovereign-runtime-broker"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+libc = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+sovereign-runtime-api = { path = "../sovereign-runtime-api" }
+sovereign-runtime-cgroup = { path = "../sovereign-runtime-cgroup" }
+sovereign-runtime-host = { path = "../sovereign-runtime-host" }
+sovereign-runtime-agent = { path = "../sovereign-runtime-agent" }
+
+[dev-dependencies]
+tempfile = "3"

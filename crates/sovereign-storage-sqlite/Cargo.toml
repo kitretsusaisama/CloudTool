@@ -1,0 +1,55 @@
+[package]
+name = "sovereign-storage-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "SQLite storage adapter (forward-only migrations, WAL, append-only audit VFS)."
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+async-trait = "0.1"
+sovereign-core = { path = "../sovereign-core", version = "0.1.0" }
+sovereign-runtime-api = { path = "../sovereign-runtime-api", version = "0.1.0" }
+uuid = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+nix = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+uuid = { workspace = true }
+async-trait = { workspace = true }
+sovereign-backup = { path = "../sovereign-backup" }
+sovereign-auth = { path = "../sovereign-auth" }
+tokio-util = { workspace = true }
+
+# The F3 definition of done asks for a `state_transitions` benchmark
+# with a per-transition budget. `harness = false` so the bench is a
+# plain binary that measures, prints, and exits non-zero when the
+# budget is blown — usable as a CI gate, not just a report.
+[[bench]]
+name = "state_transitions"
+harness = false
+
+[[bench]]
+name = "route_derive"
+harness = false
+
+[[bench]]
+name = "audit_query"
+harness = false
+
+[[bench]]
+name = "deployment_list"
+harness = false
+
+[dev-dependencies.sha2]
+workspace = true

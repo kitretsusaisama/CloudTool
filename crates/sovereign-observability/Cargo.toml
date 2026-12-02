@@ -1,0 +1,13 @@
+[package]
+name = "sovereign-observability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Observability: structured JSON logs, Prometheus /metrics, panic hook."
+
+[dependencies]
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }

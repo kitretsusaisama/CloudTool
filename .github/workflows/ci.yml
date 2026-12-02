@@ -1,0 +1,244 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Rust quality and unsharded regression gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: P12-P23 static qualification
+        run: |
+          python3 scripts/verify-runtime-p23-static.py
+          python3 scripts/test-p23-evidence-signer.py
+          python3 scripts/verify-runtime-p22-static.py
+          python3 scripts/test-airgap-kit.py
+          python3 scripts/verify-runtime-p21-static.py
+          python3 scripts/test-p21-sqlite-contracts.py
+          python3 scripts/verify-runtime-p20-static.py
+          python3 scripts/test-soak-resource-budgets.py
+          python3 scripts/verify-runtime-p13-static.py
+          python3 scripts/verify-runtime-p12-static.py
+          python3 scripts/verify-runtime-p12-sqlite.py
+          python3 scripts/verify-runtime-p14-static.py
+          python3 scripts/verify-runtime-p15-static.py
+          python3 scripts/verify-runtime-p16-static.py
+          python3 scripts/verify-runtime-p17-static.py
+          python3 scripts/verify-runtime-p18-static.py
+          python3 scripts/verify-runtime-p19-static.py
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Workspace compilation
+        run: cargo check --workspace --all-targets --locked
+      - name: Unsharded workspace tests (mandatory baseline)
+        run: cargo test --workspace --locked
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build benchmarked CLI
+        run: cargo build --release --locked -p sovereign --bin sovereign
+      - name: Run real-process and engine benchmarks
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/sovereign-bench-output.txt"
+          {
+            cargo bench --locked -p sovereign --bench cli_cold_start
+            cargo bench --locked -p sovereign-core --bench engine_tick
+            cargo bench --locked -p sovereign-core --bench reconcile_derive
+            cargo bench --locked -p sovereign-storage-sqlite --bench state_transitions
+            cargo bench --locked -p sovereign-storage-sqlite --bench route_derive
+            cargo bench --locked -p sovereign-storage-sqlite --bench audit_query
+            target/release/sovereign bench boot --iterations 50
+          } 2>&1 | tee "$output"
+          python3 scripts/bench-check.py --output "$output"
+      - name: Upload benchmark output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-benchmark-output-${{ github.sha }}
+          path: ${{ runner.temp }}/sovereign-bench-output.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+  nextest-shards:
+    name: Nextest shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: Swatinem/rust-cache@v2
+      - name: Run stable nextest partition
+        run: cargo nextest run --workspace --locked --profile default --partition slice:${{ matrix.shard }}/4
+
+
+  p23-postgres-policy-integration:
+    name: P23 live PostgreSQL metadata policy integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sovereign
+          POSTGRES_PASSWORD: sovereign-test-only
+          POSTGRES_DB: sovereign_policy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sovereign -d sovereign_policy_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Exercise fresh pg_stat_user_tables evidence
+        env:
+          SOVEREIGN_POLICY_TEST_DATABASE_URL: postgres://sovereign:sovereign-test-only@127.0.0.1:5432/sovereign_policy_test
+        run: cargo test -p sovereign --bin sovereign postgres_policy_table_row_probe_reads_fresh_catalog_stats_when_configured --locked
+
+  p23-cosign-integration:
+    name: P23 real Cosign OCI and native artifact integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@v3
+      - name: Run ephemeral OCI registry and blob signature tests
+        run: scripts/test-p23-cosign.sh
+
+  contributor-loop:
+    name: Contributor dev-loop contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: Swatinem/rust-cache@v2
+      - name: Reproduce documented local loop
+        run: ./scripts/dev-check.sh --full
+
+  upgrade-drill:
+    name: SQLite forward-upgrade drill
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run explicit upgrade compatibility gate
+        run: cargo test -p sovereign-storage-sqlite --test upgrade_drill --locked
+
+  dependency-audit:
+    name: Dependency policy and advisory audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - uses: Swatinem/rust-cache@v2
+      - name: License, source and vulnerability policy
+        run: cargo deny --locked check
+      - name: RustSec advisory audit
+        run: cargo audit --file Cargo.lock
+
+  fault-injection-process:
+    name: Fault injection process isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify fault points abort only the child process
+        run: cargo test --locked -p sovereign-faults --features fault-injection --test fault_process -- --test-threads=1
+
+  airgap-release-kit:
+    name: Signed P22 air-gap release and network-isolated install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release executable
+        run: cargo build --release --locked -p sovereign --bin sovereign
+      - name: Fetch and verify pinned Caddy binary (release builder only)
+        run: scripts/fetch-caddy-airgap.sh --arch amd64 --out "$RUNNER_TEMP/caddy"
+      - name: Validate bundled Caddy configuration with real binary
+        run: |
+          mkdir -p "$RUNNER_TEMP/caddy-data"
+          HOME="$RUNNER_TEMP" XDG_DATA_HOME="$RUNNER_TEMP/caddy-data" \
+            "$RUNNER_TEMP/caddy" validate --config crates/sovereign/src/scripts/Caddyfile
+      - name: Create ephemeral CI signing identity
+        run: |
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/release-private.pem"
+          openssl pkey -in "$RUNNER_TEMP/release-private.pem" -pubout -out "$RUNNER_TEMP/release-public.pem"
+      - name: Build signed offline kit
+        run: |
+          scripts/build-airgap-kit.sh \
+            --version 0.1.0 --arch amd64 \
+            --sovereign-bin target/release/sovereign \
+            --caddy-bin "$RUNNER_TEMP/caddy" \
+            --signing-key "$RUNNER_TEMP/release-private.pem" \
+            --public-key "$RUNNER_TEMP/release-public.pem" \
+            --out "$RUNNER_TEMP/p22-release"
+      - name: Verify real release binary in staging mode
+        run: |
+          kit="$RUNNER_TEMP/p22-release/sovereign-airgap-0.1.0-amd64"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release-public.pem" \
+            -rawin -in "$kit/install-offline.sh" -sigfile "$kit/install-offline.sh.sig"
+          mkdir "$RUNNER_TEMP/p22-stage"
+          bash "$kit/install-offline.sh" \
+            --public-key "$RUNNER_TEMP/release-public.pem" \
+            --destdir "$RUNNER_TEMP/p22-stage"
+          "$RUNNER_TEMP/p22-stage/usr/bin/sovereign" --version
+          "$RUNNER_TEMP/p22-stage/usr/lib/sovereign/bin/caddy" version
+      - name: Build disposable verifier image
+        run: docker build --file tests/airgap/NetworkIsolated.Dockerfile --tag sovereign-p22-offline-test .
+      - name: Run installer with no network interface
+        run: |
+          kit="$RUNNER_TEMP/p22-release/sovereign-airgap-0.1.0-amd64"
+          mkdir "$RUNNER_TEMP/p22-network-none-stage"
+          docker run --rm --network none \
+            --volume "$kit:/kit:ro" \
+            --volume "$RUNNER_TEMP/release-public.pem:/key/release-public.pem:ro" \
+            --volume "$RUNNER_TEMP/p22-network-none-stage:/stage" \
+            --volume "$GITHUB_WORKSPACE/tests/airgap/run-offline-install.sh:/run-offline-install.sh:ro" \
+            --workdir /kit sovereign-p22-offline-test -c 'bash /run-offline-install.sh'
+

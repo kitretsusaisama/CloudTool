@@ -1,0 +1,99 @@
+name: P20 disposable-host 72-hour soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Start a detached soak, inspect status, or collect evidence after completion
+        type: choice
+        required: true
+        default: status
+        options: [start, status, collect]
+      confirm_disposable_host:
+        description: Confirm start is targeting a dedicated disposable qualification host
+        type: boolean
+        required: true
+        default: false
+      duration_hours:
+        description: Required duration (72 for the P20 release gate)
+        type: string
+        required: true
+        default: "72"
+      run_id:
+        description: Existing run ID for status/collect; blank selects the latest run
+        type: string
+        required: false
+  schedule:
+    - cron: "17 2 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-p20-disposable-soak
+  cancel-in-progress: false
+
+jobs:
+  control:
+    if: github.event_name == 'schedule' || inputs.action != ''
+    runs-on: [self-hosted, linux, sovereign-soak-disposable]
+    timeout-minutes: 10
+    env:
+      ACTION: ${{ inputs.action || 'status' }}
+      CONFIRM: ${{ inputs.confirm_disposable_host }}
+      SOAK_RUN_ID: ${{ inputs.run_id || (inputs.action == 'start' && github.run_id) || '' }}
+      SOAK_STATE_ROOT: ${{ vars.SOVEREIGN_SOAK_STATE_ROOT || '/var/lib/sovereign/p20-soak' }}
+      SOAK_DURATION_HOURS: ${{ inputs.duration_hours || '72' }}
+      SOAK_CONFIRM_DISPOSABLE_HOST: ${{ secrets.SOAK_CONFIRM_DISPOSABLE_HOST }}
+      API_URL: ${{ vars.SOVEREIGN_SOAK_API_URL }}
+      DB_PATH: ${{ vars.SOVEREIGN_SOAK_DB_PATH }}
+      SERVICE_NAME: ${{ vars.SOVEREIGN_SOAK_SERVICE }}
+      SOAK_APP: ${{ vars.SOVEREIGN_SOAK_APP }}
+      SOAK_APP_URL: ${{ vars.SOVEREIGN_SOAK_APP_URL }}
+      SOAK_DOCKER_SERVICE: ${{ vars.SOVEREIGN_SOAK_DOCKER_SERVICE }}
+      METRICS_TOKEN: ${{ secrets.SOVEREIGN_SOAK_METRICS_TOKEN }}
+      SOAK_IDLE_WINDOW_SECS: "300"
+      SOAK_EXPECTED_IDLE_APPS: "10"
+      SOAK_ARCHIVE_OUT: ${{ runner.temp }}/sovereign-p20-soak-collection.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust toolchain
+        if: env.ACTION == 'start'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build the repository-owned soak scenario driver
+        if: env.ACTION == 'start'
+        run: cargo build --locked --release -p sovereign --bin sovereign-soak-driver
+      - name: Execute detached start/status/collect operation
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            start)
+              [[ "$CONFIRM" == "true" ]] || { echo "Confirm disposable host in the workflow input" >&2; exit 2; }
+              [[ "$SOAK_CONFIRM_DISPOSABLE_HOST" == "YES" ]] || {
+                echo "SOAK_CONFIRM_DISPOSABLE_HOST repository secret must be YES" >&2
+                exit 2
+              }
+              [[ -n "$API_URL" && -n "$DB_PATH" && -n "$SERVICE_NAME" && -n "$SOAK_APP" && -n "$SOAK_APP_URL" && -n "$SOAK_DOCKER_SERVICE" && -n "$METRICS_TOKEN" ]]
+              [[ "$SOAK_DURATION_HOURS" == "72" ]] || {
+                echo "P20 acceptance requires exactly 72 hours; shorter runs are diagnostics only" >&2
+                exit 2
+              }
+              sudo -E scripts/soak-control.sh start "$SOAK_RUN_ID"
+              ;;
+            status)
+              sudo -E scripts/soak-control.sh status "${{ inputs.run_id }}"
+              ;;
+            collect)
+              sudo -E scripts/soak-control.sh collect "${{ inputs.run_id }}"
+              ;;
+            *) echo "unsupported action: $ACTION" >&2; exit 2 ;;
+          esac
+      - name: Upload completed soak evidence
+        if: env.ACTION == 'collect'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-p20-soak-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/sovereign-p20-soak-collection.tar.gz
+          if-no-files-found: error
+          retention-days: 90

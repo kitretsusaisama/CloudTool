@@ -1,0 +1,51 @@
+# P21 implementation report — 2026-11-25 continuation
+
+**Overall status: source implementation is advanced, but P21 is not complete or production-qualified.** This archive contains the P21.01–P21.07 source increments and additional P21 correctness hardening described below. The production control plane remains on the existing SQLite adapter. No production cutover is authorized.
+
+## Phase status
+
+| Phase | Delivered in source | Still open / acceptance boundary |
+|---|---|---|
+| **P21.01 — HA foundation** | Read-only topology inspection; HTTPS/mTLS/ACL trust boundary; rqlite v10.7.4 installer pin and checksum validation; hardened three-node templates | Live cluster and PKI qualification; service install/bootstrap/restart on three independent hosts |
+| **P21.02 — Node lifecycle/provisioning** | Three-node inventory validation; immutable node identities; private environment files; distinct initial-bootstrap and non-voting replacement units; least-privilege join ACL; journaled join/verify/promote/demote/drain/remove; topology-only reconciliation; HTTPS `readyz?sync` promotion gate | Live rqlite/systemd run; host-side process drain proof; real node failure, replacement, rejoin and interrupted-operation reconciliation |
+| **P21.03 — Distributed storage adapter** | Parameterized SQL transport; bounded Strong-consistency reads; one-request Raft transaction writes; SQL error parsing; no retry after uncertain writes; SHA-256 request receipts binding IDs to operation and payload; 201-method `StoragePort`/`JobPort` inventory | The 172 `StoragePort` and 29 `JobPort` methods have not been ported; daemon remains on SQLite; full trigger/transaction/locking parity, application wiring, full migration and cutover remain open |
+| **P21.04 — Database migration** | Bounded offline SQLite validation; `VACUUM INTO`; source and completed-snapshot metadata/digest/row-count/FK revalidation; isolated single-voter `/boot`; post-boot schema/epoch/integrity checks; compare-and-swap epoch advance; shared lifetime lease in file-backed `SqliteState`; exclusive snapshot lock; durable freeze marker; freeze inspection and explicit freeze-ID-bound, append-audited thaw | Kernel lock excludes active/opening Sovereign file-backed `SqliteState` handles only. It does not stop arbitrary direct SQLite/SQLx clients or external writers; operator attestation and full process inventory remain required. No live migration; aggregate/audit/secret parity; cutover/rollback rehearsal; real cluster test remain open |
+| **P21.05 — Multi-daemon fencing** | Cluster-wide monotonic rqlite fencing store with claim IDs, renew/release/reconcile and clock-skew margin; session-aware pre-effect command endpoint; one-statement SQLite authorization checking server session epoch, dispatch state, job fence and lease; agent payload identity validation; private local per-job attempt high-water persisted before effects | The rqlite fencing store is not wired into daemon/JobPort dispatch; the local high-water is per-job, not a global per-resource token; external side-effect targets do not all persist/reject a shared fence; multi-host stale-effect tests and in-flight target serialization are open. Do not enable distributed side effects on the strength of this source increment alone |
+| **P21.06 — Backup and disaster recovery** | rqlite API backup (never direct data-directory access); bounded stream; private file staging; SQLite integrity/FK/schema-version/data-epoch checks; encrypted `.sovdr` bundle; authenticated isolated restore and CAS epoch advance | Live backup/restore untested; `reqwest 0.12` does not expose response trailer frames, so the documented `X-Stream-Error` trailer cannot be verified; Content-Length (when present), body transport, integrity and FK checks are enforced but do not prove trailer absence. Off-cluster uploader/immutable retention, RPO/RTO evidence and fresh-cluster restore drill remain open |
+| **P21.07 — Failover and production qualification** | G6 schema, strict evidence validator, 17 required fault/DR/soak scenarios, artifact hashes/path safety and an intentionally failing `not_run` template | No three-host execution, no 72-hour workload, no reviewer sign-off. P20 G5 and P11 G3 are upstream blockers. G6 remains open |
+
+## Correctness improvements in this continuation
+
+1. **Cross-process migration freeze.** Every file-backed `SqliteState::open` and `open_existing` acquires a shared OS `flock` lease retained through all clones. Snapshot preparation must acquire the matching exclusive nonblocking lock, so it refuses to proceed while a Sovereign state handle remains alive. While still holding the exclusive lock, preparation publishes a durable freeze marker. Subsequent Sovereign opens fail closed even after process restart. `ha inspect-migration-freeze` reads the marker; `ha thaw-migration` requires the matching freeze UUID, an actor, a reason and exact confirmation, appends/fsyncs a private JSONL audit record, then removes the marker. No automatic thaw exists. This guard does not stop out-of-band SQLite connections or non-Sovereign writers; those still require an operator-enforced freeze attestation.
+2. **Pre-effect reauthorization.** Agent polling is treated as a delivery hint. Immediately before executing a remote command, the agent calls a separate session-aware authorization endpoint. The SQLite adapter checks the exact authenticated agent instance and epoch, command state `dispatched`, current job fencing token, job state and unexpired server/job leases in one SQL statement. The old general command-inspection endpoint remains available for recovery and does not authorize execution.
+3. **Local per-job attempt high-water.** After the preflight response is matched against the original command, the target agent atomically persists the highest attempt token for that job under its private agent home before external execution. The file is bound to server/job identity, owned by the effective agent user, mode `0600`, in a mode `0700` directory, and published with fsync plus atomic rename. Lower attempts are rejected after restart. This is a per-job retry guard, not the required shared resource-level fence; it does not make unrelated jobs globally ordered and does not replace downstream target enforcement.
+4. **Migration/restore epoch compare-and-swap.** Both offline migration and DR restore use `UPDATE ... WHERE epoch = expected RETURNING epoch`, reject overflow, and verify the returned epoch before recording verification. Post-boot validation also checks foreign-key violations.
+5. **Read consistency policy.** Only the Strong read path is exposed to HA safety-critical call sites while read replicas may be introduced during replacement. The unused Linearizable helper was removed rather than leaving an unsafe mode callable without a topology proof. Strong is expensive and must remain restricted to low-volume correctness decisions; a production high-throughput storage adapter needs a measured, operation-specific consistency design.
+6. **Backup limits are explicit.** Backups are written to private, create-once files, enforce a byte ceiling and Content-Length when present, and are checked with SQLite integrity and foreign-key checks. The inability to inspect HTTP trailers is recorded as an open gate rather than being represented as verified.
+
+## Verification performed in this environment
+
+| Check | Result |
+|---|---:|
+| P21 static source-contract verifier | **97/97 passed** |
+| P20 static verifier | **102/102 passed** |
+| P20 resource-budget fixture tests | Passed |
+| P21 SQLite CAS/receipt/FK contract script | **8/8 passed** |
+| P19 static verifier | **73/73 passed** |
+| P18 static verifier | **80/80 passed** |
+| P17 static verifier | **55/55 passed**; release gates remain pending |
+| P16 static verifier | **38/38 passed** |
+| P15 static/SQLite verifier | **67/67 passed** |
+| P14 static verifier | **57/57 passed** |
+| P13 static verifier | Passed |
+| P12 SQLite exercises / static verifier | **5/5 / 55 checks passed** |
+| P10 SQLite/static checks | Passed / **51 checks passed** |
+| P11 static verifier | **5 failures**: bounded/non-following/capped `log.fetch`, its unbounded-tail regression test, and typed remote-operation handler registration |
+| P11.24 observation verifier | **1 failure**: deployment/preview/rollback specs do not all initialize label policy |
+| P11 command fencing, deployment executor, deployment identity, saga, proxy ownership, remote-upstream, SQLite and step-command sub-verifiers | Passed |
+
+The P21 static verifier checks source contracts, TOML/YAML and shell syntax. The separate 8/8 Python SQLite contract exercises validate local SQLite compare-and-swap, transaction rollback, receipt replay and integrity semantics; they do not exercise rqlite's HTTP/Raft path. The new Rust migration-lock and freeze/thaw unit tests are source-authored but were not executed. The P21 static verifier is not Rust compilation and does not execute Rust unit/integration tests. The environment has no `cargo`, `rustc`, `rustfmt`, Docker or `rqlited`. Therefore none of the following was run: `cargo fmt --all -- --check`, `cargo check --workspace --all-targets --locked`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, live mTLS/ACL verification, three-node rqlite bootstrap/failover, live backup/restore, Docker/systemd host failure or the 72-hour soak.
+
+## Production decision
+
+**P21 remains not production approved.** Keep the SQLite adapter authoritative. Do not direct production durable-job or deployment writes to rqlite until method-level storage parity and CI builds pass. Do not enable multi-daemon distributed effects until the rqlite resource fence is integrated into dispatch and each side-effect target enforces the shared high-water token. P21.04/P21.06 require live migration and DR drills; P21.07 requires all 17 G6 scenarios plus reviewer sign-off. P20 G5 and P11 G3 must close independently. The migration lock protects only code paths that use `SqliteState::open` or `open_existing`; callers injecting a file-backed SQLx pool via `from_pool`, direct SQLx clients, other processes or external services can bypass it. Keep the operator-supplied write-freeze attestation and process inventory mandatory until those paths are eliminated or brought under the same guard.

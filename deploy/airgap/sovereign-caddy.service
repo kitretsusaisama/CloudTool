@@ -1,0 +1,62 @@
+[Unit]
+Description=Sovereign bundled Caddy reverse proxy
+Documentation=file:///usr/share/doc/sovereign/air-gapped-install.md
+Wants=network.target
+After=network.target
+Before=sovereign.service
+
+[Service]
+Type=notify
+User=sovereign
+Group=sovereign
+WorkingDirectory=/var/lib/sovereign-caddy
+Environment=HOME=/var/lib/sovereign-caddy
+Environment=XDG_DATA_HOME=/var/lib/sovereign-caddy/.local/share
+ExecStartPre=/usr/lib/sovereign/bin/caddy validate --config /etc/sovereign/Caddyfile
+ExecStart=/usr/lib/sovereign/bin/caddy run --environ --config /etc/sovereign/Caddyfile
+ExecReload=/usr/lib/sovereign/bin/caddy reload --config /etc/sovereign/Caddyfile --force
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+LimitNOFILE=65536
+StateDirectory=sovereign-caddy
+StateDirectoryMode=0750
+LogsDirectory=sovereign-caddy
+LogsDirectoryMode=0750
+UMask=0027
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ReadOnlyPaths=/etc/sovereign/Caddyfile
+ReadWritePaths=/var/lib/sovereign-caddy /var/log/sovereign-caddy
+
+# Air-gap egress policy. The reverse proxy can accept traffic from the
+# private site network and talk to private upstreams, but cannot reach public
+# address space. Add site-specific private prefixes with a systemd drop-in.
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=10.0.0.0/8
+IPAddressAllow=172.16.0.0/12
+IPAddressAllow=192.168.0.0/16
+IPAddressAllow=fc00::/7
+IPAddressAllow=fe80::/10
+
+[Install]
+WantedBy=multi-user.target

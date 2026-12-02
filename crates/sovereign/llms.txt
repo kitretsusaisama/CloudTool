@@ -1,0 +1,175 @@
+# Sovereign Application Runtime
+
+> Single-binary, self-hosted deployment runtime. Run your own cloud on your VPS, your hardware, or your air-gapped network — one binary, one SQLite file, one CLI.
+
+Sovereign is a Rust deployment runtime. Register an app, deploy it (Docker or native
+`.sov` archive), inject secrets without writing them to disk, route hostnames through
+Caddy, and diagnose the host — all from one `sovereign` binary. A background daemon
+exposes a small HTTP API for health, metrics, source-control webhooks, and token auth.
+The CLI is the primary interface; the TUI and web UI are optional front ends.
+
+## HTTP API (this daemon)
+
+- [OpenAPI 3.1 spec](/openapi.json): machine-readable description of every route,
+  auth tier, and response schema — the authoritative source for the API surface.
+- [Health](/health): liveness probe. Returns status, version, and uptime.
+  Unauthenticated.
+- [Readiness](/readyz): readiness probe. Returns ready boolean and closed failure reasons if unready.
+  Unauthenticated.
+- [Metrics](/metrics): Prometheus exposition text. Bearer-token protected; the
+  exposition leaks app names and request rates.
+
+### Authentication tiers
+
+1. **Public** — `/health`, `/readyz`, `/openapi.json`, `/llms.txt`, `/webhook/{app}`
+   (HMAC-verified per app), `/api/v1/auth/login` (rate-limited 10/hour/IP),
+   `/api/v1/auth/oidc/{provider}/start` and `/api/v1/auth/oidc/callback`
+   (SSO for Google/GitHub, also rate-limited 10/hour/IP).
+2. **Bearer** — `/metrics`, `/api/v1/agent/servers`, `/api/v1/dashboard`.
+   Token minted by `POST /api/v1/auth/login` or `sovereign token create`.
+   Only the SHA-256 hash of each token is stored.
+3. **Agent** — `/api/v1/agent/heartbeat` (via `X-Sovereign-Agent-Key` fingerprint)
+   and `/api/v1/agent/enroll` (one-time join token).
+
+See `/openapi.json` for exact request/response schemas.
+
+## CLI
+
+The `sovereign` binary is the product. Run `sovereign help` for the full tree.
+
+### App lifecycle
+
+- `sovereign init` — detect framework, write `app.yaml`
+- `sovereign dev` — daemon-free local development loop with a debounced file watcher, optional secrets from an unlocked local vault, health probing, and framework auto-detection. It does not require Docker, Caddy, or the daemon. Build/app output is redacted against injected secret values; restart and shutdown terminate child process groups.
+- `sovereign preview` — ephemeral PR and branch preview environments (`enable`, `disable`, `create`, `list`, `destroy`). Configure a verified wildcard/exact parent domain first, then `preview enable --app web --domain-suffix previews.example.com --max-live 3 --ttl-hours 72`; GitHub must send signed `pull_request` events (`opened`, `reopened`, `synchronize`, `closed`) with `X-GitHub-Delivery`. Branch builds require a configured Git source and OCI builder. `preview create --with-secrets` is per-preview consent; it does not change app policy. `preview list --json` includes structured failures; `preview destroy <branch-or-id>` queues idempotent teardown. `--dry-run --format json` returns a versioned local operation request.
+- `sovereign deploy` — build and ship, get a live URL. `--watch` streams the durable deployment checkpoint history (each step is emitted once); `--dry-run --format json` returns a versioned local request preview without creating a job.
+- `sovereign rollback` — roll back to a previous deployment
+- `sovereign status` — show app status
+- `sovereign deployment` — inspect the durable deployment record (`history`, `show`)
+- `sovereign source` — manage git repository source and auto-pull tracking (`add`, `list`, `sync`, `remove`)
+- `sovereign build` — inspect on-host image builds (`list`, `logs`)
+- `sovereign job` — inspect and steer the orchestrator's durable work (`list`, `status`,
+  `wait`, `cancel`, `approve`, `resume`, `close`); every effect the daemon performs is a
+  row here first, so this is where "did it start?" and "stop it" are answered
+- `sovereign logs` — stream logs from a running app
+- `sovereign exec` — execute one-off commands inside a running app container or native unit
+- `sovereign validate` — validate `app.yaml` before deploying
+- `sovereign app` — manage registered apps (`create`, `set`, `config set`, `config show`)
+- `sovereign optimize` — auto-optimize an app from observed metrics
+- `sovereign bench` — performance benchmarks
+
+### Developer workflow and failure diagnosis
+
+```bash
+# Local app process; does not start the Sovereign daemon or Docker
+sovereign dev
+
+# Queue a deployment and stream persisted build/start/health checkpoints
+sovereign deploy --app web --watch
+
+# Preview the canonical local operation without submitting a durable job
+sovereign --dry-run --format json deploy --app web --image example/web:v1
+
+# Inspect either the deployment UUID or the linked job UUID
+sovereign explain <deployment-or-job-uuid>
+
+# Reproduce the contributor verification suite (cargo-nextest required)
+./scripts/dev-check.sh --full
+```
+
+`deploy --watch` reads the bounded checkpoint history stored with the durable job. Older jobs without checkpoint history fall back to their latest progress step. The JSON dry-run request declares `transport: local` because this release does not expose a deploy-submit API endpoint; it does not pretend that a remote HTTP request exists.
+
+### Secrets, backup, routing
+
+- `sovereign secret` — manage secrets (zero-disk injection; values never touch the box)
+- `sovereign backup` — snapshot, verify, restore, list
+- `sovereign dr` — disaster recovery export, inspect, and import encrypted `.sovdr` bundles (`export`, `inspect`, `import`)
+- `sovereign domain` — hostname → app routing (pushes a Caddy route on add)
+- `sovereign notify` — manage notification channels (log, webhook, Slack, Discord,
+  Telegram, email, PagerDuty, Opsgenie, Signal, ntfy)
+
+### Operations & diagnosis
+
+- `sovereign db size` — report SQLite main/WAL bytes, pages, free-list, cache, and largest tables
+- `sovereign db compact --yes` — offline `VACUUM INTO` compaction with daemon/job guards, integrity and row-count verification, and rollback preservation
+- `sovereign audit list|export` — read append-only audit events or export a bounded JSONL window without deleting or overwriting evidence
+- `sovereign ha status` — read-only rqlite topology and three-voter quorum inspection; requires HTTPS seeds, a trusted CA, a mode-0600 client mTLS identity, and scoped status Basic Auth credentials
+- P20 metrics include Linux daemon RSS and database main/WAL/freelist sizes; see [performance runbook](../../docs/performance-runbook.md)
+
+- `sovereign doctor` — diagnostic checks (the on-call's first command); 21
+  checks ship today, including the system's TLS: renewal timer, certificate
+  expiry, DNS-01 credentials
+- `sovereign explain <deployment-or-job-id>` — diagnose a failed deployment or job with step, stable failure code/class, message, hint, and upstream context. The command accepts either linked deployment or job UUID. Storage failures remain distinct from not-found results.
+- `sovereign service` — manage system services (nginx, mysql, redis, vsftpd, …)
+- `sovereign service le` — Let's Encrypt for the system servers
+  (`issue`, `renew`, `dns set`, `timer`); the app fleet's TLS is Caddy's job
+- `sovereign phpmyadmin` — manage a per-user phpMyAdmin vhost (per-tenant database access)
+- `sovereign ftp` — manage per-app FTP jails with one-time passwords
+- `sovereign daemon` — start/manage the long-running HTTP + Telegram daemon
+- `sovereign update` — self-update (`check`, `apply`, `rollback`, `history`);
+  policy (`policy set`, `policy show`, `pin`, `unpin`) now let a host
+  remember which channel it follows and hold at a version
+- `sovereign user` — manage users (add, list, disable, enable, whoami)
+- `sovereign token` — manage API tokens (create, list, revoke)
+- `sovereign chatops` — Telegram chatops binding and poller lifecycle
+
+### Disaster recovery
+
+- `sovereign dr export|inspect|import` — encrypted whole-host `.sovdr` backup
+  and fresh-target restore; see [DR runbook](../../docs/disaster-recovery.md).
+- Imports verify the DB/manifest, re-wrap the master identity under the local
+  passphrase, install external members before the DB, and do not resume jobs.
+
+### Fleet & interfaces
+
+- `sovereign server` — manage servers in the multi-server fleet
+- `sovereign cloud` — manage cloud providers
+- `sovereign agent` — agent role (enroll + start)
+- `sovereign ui` — open the localhost web UI in the browser
+- `sovereign tui` — launch the ratatui dashboard
+- `sovereign mcp` — Model Context Protocol stdio transport server for autonomous coding agents (`stdio`)
+- [MCP server guide](/docs/mcp.md): tool catalogue, authorization and confirmation rules, daemon endpoint, legacy protocol compatibility warning, and qualification gaps.
+
+### Meta
+
+- `sovereign login` — log in to the control plane (V0: age master key unlock)
+- `sovereign version` — print semantic version and control-plane protocol (`--format json` includes version, protocol, target triple, and build/fleet feature flags)
+- `sovereign completions` — generate shell completions
+- `sovereign man` — generate the man page
+
+## Operational telemetry and release qualification
+
+- `/health` is liveness; `/readyz` is readiness and reports closed failure reasons.
+- `/metrics` is bearer-protected and exports low-cardinality readiness, queue,
+  schedule, outbox, fleet, certificate-expiry, and proxy-generation metrics.
+- The installed systemd unit uses `Type=notify` and a readiness-gated watchdog.
+- `scripts/bench-record.sh --confirm` records actual local benchmark output;
+  baselines are never populated from estimates. CI checks absolute budgets and,
+  once a baseline is recorded, a 25% regression ceiling.
+- `scripts/soak.sh` is destructive. It requires explicit disposable-host
+  consent, a metrics token, a SQLite path, a systemd service, and an executable
+  scenario driver for duplicate-idempotency, cancellation, and retention. The
+  repository does not include a production-specific scenario driver, and no
+  soak pass is claimed. It must not be run on a production host.
+- P12 cloud provisioning is source-implemented but remains production-partial
+  until Rust checks and credential-backed Hetzner qualification pass.
+
+## Source repository
+
+Documentation lives in the source repository (not served over HTTP by this daemon):
+
+- `README.md` — overview, quickstart, full CLI reference, architecture
+- `docs/README.md` — documentation index and the four project invariants
+- `docs/architecture.md` — hexagonal layout, data model, API conventions
+- `docs/implementation-guide.md` — dev setup, build, test, fuzz, release
+- `docs/operations-runbook.md` — SLOs, alerts, backup/DR, on-call playbook
+- `docs/tech-stack.md` — locked crate stack with rationale and anti-picks
+- `docs/delta/` — design-stage notes for the EU-defence compliance track
+
+## Notes for agents
+
+- The OpenAPI document at `/openapi.json` is the source of truth for the HTTP
+  surface; a drift test fails the build if it diverges from the router.
+- Every CLI command listed above is checked against the real parser at build time.
+- Defaults: daemon `127.0.0.1:8443`, CLI control plane `http://127.0.0.1:7878`,
+  web UI port `7879`.

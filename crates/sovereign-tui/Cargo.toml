@@ -1,0 +1,22 @@
+[package]
+name = "sovereign-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Sovereign TUI dashboard (ratatui-based, 6-pane single-binary)."
+
+[dependencies]
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+reqwest = { workspace = true }
+
+sovereign-proto = { path = "../sovereign-proto" }
+
+[dev-dependencies]
+# Test-only: spawn a fake control plane for the poll_snapshot tests.
+axum = { workspace = true }

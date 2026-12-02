@@ -1,0 +1,29 @@
+[package]
+name = "sovereign-ha"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "rqlite high-availability control-plane, lifecycle, persistence and disaster-recovery primitives."
+
+[dependencies]
+futures = "0.3"
+nix = { workspace = true }
+libc = { workspace = true }
+bytes = "1"
+reqwest = { workspace = true, features = ["stream"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+uuid = { workspace = true }
+tempfile = "3"
+sovereign-dr = { path = "../sovereign-dr" }
+
+[dev-dependencies]
+wiremock = { workspace = true }
+tokio = { workspace = true }

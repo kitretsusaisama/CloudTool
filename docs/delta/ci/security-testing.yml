@@ -1,0 +1,324 @@
+# Security Testing Pipeline (Delta Grade)
+# cargo-audit, cargo-deny, cargo-geiger, fuzzing, mutation testing, property testing
+
+name: Security Testing
+
+on:
+  push:
+    branches: [main, delta-*]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * *"  # Daily 2 AM
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Security test mode
+        options: [full, audit, deny, geiger, fuzz, mutants, property]
+        default: full
+
+permissions:
+  contents: read
+  security-events: write
+  checks: write
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build -Z deterministic"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # ============================================================
+  # cargo-audit: Dependency Vulnerability Scanning
+  # ============================================================
+  cargo-audit:
+    name: Cargo Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ github.event.inputs.mode == 'full' || github.event.inputs.mode == 'audit' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Cache advisory database
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/advisory-db
+          key: advisory-db-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: advisory-db-${{ runner.os }}-
+
+      - name: Run cargo-audit (no yanked check - network)
+        run: |
+          cargo audit --no-yanked --no-fetch 2>&1 | tee audit.log
+
+      - name: Check for vulnerabilities
+        run: |
+          if grep -q "vulnerability found" audit.log; then
+            echo "❌ Vulnerabilities detected!"
+            cat audit.log
+            exit 1
+          fi
+          echo "✅ No vulnerabilities found"
+
+      - name: Upload audit log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-audit-log
+          path: audit.log
+          retention-days: 30
+
+      - name: Upload to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: audit.sarif
+          category: cargo-audit
+
+  # ============================================================
+  # cargo-deny: Dependency Policy Enforcement
+  # ============================================================
+  cargo-deny:
+    name: Cargo Deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ github.event.inputs.mode == 'full' || github.event.inputs.mode == 'deny' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --locked
+
+      - name: Run cargo-deny check
+        run: |
+          cargo deny check all 2>&1 | tee deny.log
+
+      - name: Check deny results
+        run: |
+          if grep -q "error\|denied" deny.log; then
+            echo "❌ Cargo deny failed!"
+            cat deny.log
+            exit 1
+          fi
+          echo "✅ Cargo deny passed"
+
+      - name: Upload deny log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-deny-log
+          path: deny.log
+          retention-days: 30
+
+  # ============================================================
+  # cargo-geiger: Unsafe Code Audit
+  # ============================================================
+  cargo-geiger:
+    name: Cargo Geiger (Unsafe Code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ github.event.inputs.mode == 'full' || github.event.inputs.mode == 'geiger' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cargo-geiger
+        run: cargo install cargo-geiger --locked
+
+      - name: Run cargo-geiger
+        run: |
+          cargo geiger --workspace --all-targets 2>&1 | tee geiger.log
+
+      - name: Check for unsafe code
+        run: |
+          echo "Unsafe code audit results:"
+          cat geiger.log
+          
+          # Count unsafe blocks
+          UNSAFE_COUNT=$(grep -o "unsafe {" geiger.log | wc -l)
+          echo "Unsafe blocks found: $UNSAFE_COUNT"
+          
+          # Delta Grade: Max 50 unsafe blocks across workspace
+          if [ "$UNSAFE_COUNT" -gt 50 ]; then
+            echo "❌ Too many unsafe blocks: $UNSAFE_COUNT (max 50)"
+            exit 1
+          fi
+          echo "✅ Unsafe block count within limits"
+
+      - name: Upload geiger log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-geiger-log
+          path: geiger.log
+          retention-days: 30
+
+  # ============================================================
+  # Fuzzing: cargo-fuzz
+  # ============================================================
+  fuzzing:
+    name: Fuzzing (cargo-fuzz)
+    runs-on: [self-hosted, fuzzer, linux, x64]
+    timeout-minutes: 360
+    if: ${{ github.event.inputs.mode == 'full' || github.event.inputs.mode == 'fuzz' || github.event_name != 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parse_yaml, parse_app_config, parse_domain, parse_secret, parse_backup_id]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Cache fuzz corpus
+        uses: actions/cache@v4
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.sha }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+
+      - name: Run fuzzing
+        run: |
+          cd crates/sovereign-core
+          cargo fuzz run ${{ matrix.target }} \
+            --jobs 4 \
+            --max-total-time 300 \
+            --runs 10000 \
+            2>&1 | tee fuzz-${{ matrix.target }}.log
+
+      - name: Check for crashes
+        run: |
+          if ls fuzz/artifacts/${{ matrix.target }}/crash* 2>/dev/null; then
+            echo "❌ Fuzzing found crashes for ${{ matrix.target }}!"
+            ls -la fuzz/artifacts/${{ matrix.target }}/crash*
+            exit 1
+          fi
+          echo "✅ No crashes found for ${{ matrix.target }}"
+
+      - name: Upload fuzz artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: crates/sovereign-core/fuzz/artifacts/${{ matrix.target }}/
+          retention-days: 30
+
+      - name: Upload fuzz corpus
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: crates/sovereign-core/fuzz/corpus/${{ matrix.target }}/
+          retention-days: 90
+
+  # ============================================================
+  # Mutation Testing: cargo-mutants
+  # ============================================================
+  mutation-testing:
+    name: Mutation Testing (cargo-mutants)
+    runs-on: [self-hosted, mutant-tester, linux, x64]
+    timeout-minutes: 360
+    if: ${{ github.event.inputs.mode == 'full' || github.event.inputs.mode == 'mutants' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked
+
+      - name: Run mutation testing
+        run: |
+          cargo mutants --workspace --timeout 3600 2>&1 | tee mutants.log
+
+      - name: Check mutation score
+        run: |
+          MUTATION_SCORE=$(grep "Mutation score" mutants.log | sed 's/.*: \(.*\)%.*/\1/')
+          echo "Mutation score: $MUTATION_SCORE%"
+          
+          # Delta Grade: Minimum 90% mutation score
+          if (( $(echo "$MUTATION_SCORE < 90" | bc -l) )); then
+            echo "❌ Mutation score too low: $MUTATION_SCORE% (minimum 90%)"
+            exit 1
+          fi
+          echo "✅ Mutation score: $MUTATION_SCORE% (minimum 90%)"
+
+      - name: Upload mutants log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-testing-log
+          path: mutants.log
+          retention-days: 30
+
+  # ============================================================
+  # Property Testing: proptest
+  # ============================================================
+  property-testing:
+    name: Property Testing (proptest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    if: ${{ github.event.inputs.mode == 'full' || github.event.inputs.mode == 'property' || github.event_name != 'workflow_dispatch' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run property tests
+        run: |
+          cargo test --workspace --features proptest 2>&1 | tee proptest.log
+
+      - name: Check property test results
+        run: |
+          if grep -q "test result:.*FAILED" proptest.log; then
+            echo "❌ Property tests failed!"
+            cat proptest.log
+            exit 1
+          fi
+          echo "✅ All property tests passed"
+
+      - name: Upload proptest log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proptest-log
+          path: proptest.log
+          retention-days: 30
+
+  # ============================================================
+  # Security Gate
+  # ============================================================
+  security-gate:
+    name: Security Gate
+    needs: [cargo-audit, cargo-deny, cargo-geiger, fuzzing, mutation-testing, property-testing]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All security checks passed
+        run: |
+          echo "✅ Security Testing Gate PASSED"
+          echo "   cargo-audit: No vulnerabilities ✅"
+          echo "   cargo-deny: Policy compliant ✅"
+          echo "   cargo-geiger: Unsafe code within limits ✅"
+          echo "   Fuzzing: No crashes found ✅"
+          echo "   Mutation testing: Score ≥ 90% ✅"
+          echo "   Property testing: All passed ✅"
+          echo ""
+          echo "Delta Grade Security Testing: COMPLETE"

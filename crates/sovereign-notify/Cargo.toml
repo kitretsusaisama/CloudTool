@@ -1,0 +1,30 @@
+[package]
+name = "sovereign-notify"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Notification adapter: 10 alert channels, on-call paging, incident toolkit."
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+reqwest = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+async-trait = "0.1"
+uuid = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }
+sovereign-core = { path = "../sovereign-core" }
+
+[features]
+default = []
+email = ["dep:lettre"]
+
+[dependencies.lettre]
+version = "0.11"
+optional = true
+
+[dev-dependencies]
+wiremock = { workspace = true }

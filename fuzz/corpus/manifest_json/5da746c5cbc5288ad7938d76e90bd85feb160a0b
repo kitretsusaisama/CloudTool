@@ -1,0 +1,10 @@
+{
+  "app" :"fuzz-seed",
+  "version": "0.1.0", "port"ששששששששששששששששששששששש:{
+  "appxec": "fu",
+  "binary_path": "
+  "health_path": "/health",
+  "port"ששששששששששששששששששששששש:{
+  "appxec": null,
+  "heay": "gen_corpus"
+}

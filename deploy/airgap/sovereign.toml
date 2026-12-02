@@ -1,0 +1,5 @@
+# Sovereign air-gapped deployment profile.
+# Replace the example private network prefixes in the systemd drop-ins when
+# the site uses a different address plan. The service denies public egress.
+listen = "0.0.0.0:8443"
+proxy_engine = "caddy"

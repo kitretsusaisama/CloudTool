@@ -1,0 +1,127 @@
+[package]
+name = "sovereign"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "Sovereign Application Runtime — the single-binary, self-hosted, CLI-first deployment runtime."
+
+[[bin]]
+name = "sovereign"
+path = "src/main.rs"
+
+[[bench]]
+name = "cli_cold_start"
+harness = false
+
+[dependencies]
+# Locked per docs/tech-stack.md §1
+clap = { workspace = true }
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+mimalloc = { workspace = true, optional = true }
+jemallocator = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+tokio = { workspace = true }
+# CancellationToken, for shutting the background workers (the
+# auto-rollback prober) down with the daemon.
+tokio-util = { workspace = true }
+uuid = { workspace = true }
+# F4.6 (sovereign login): re-use the same X25519 identity type the
+# secrets crate exposes, so the public-key formatter shares the
+# canonical Bech32 representation.
+age = { workspace = true }
+secrecy = { workspace = true }
+
+sovereign-core = { path = "../sovereign-core" }
+sovereign-observability = { path = "../sovereign-observability" }
+sovereign-storage-sqlite = { path = "../sovereign-storage-sqlite" }
+sovereign-ha = { path = "../sovereign-ha" }
+sovereign-policy-rego = { path = "../sovereign-policy-rego" }
+sovereign-runtime-docker = { path = "../sovereign-runtime-docker" }
+sovereign-runtime-api = { path = "../sovereign-runtime-api" }
+sovereign-runtime-client = { path = "../sovereign-runtime-client" }
+sovereign-proxy-caddy = { path = "../sovereign-proxy-caddy" }
+sovereign-proxy-nginx = { path = "../sovereign-proxy-nginx" }
+sovereign-secrets-age = { path = "../sovereign-secrets-age" }
+sovereign-backup = { path = "../sovereign-backup" }
+sovereign-doctor = { path = "../sovereign-doctor" }
+sovereign-update = { path = "../sovereign-update" }
+sovereign-systemd = { path = "../sovereign-systemd" }
+sovereign-le = { path = "../sovereign-le" }
+sovereign-pack = { path = "../sovereign-pack" }
+sovereign-chatops = { path = "../sovereign-chatops" }
+sovereign-auth = { path = "../sovereign-auth" }
+sovereign-cloud = { path = "../sovereign-cloud" }
+sovereign-tui = { path = "../sovereign-tui" }
+sovereign-proto = { path = "../sovereign-proto" }
+sovereign-ui = { path = "../sovereign-ui" }
+sovereign-notify = { path = "../sovereign-notify" }
+sovereign-git = { path = "../sovereign-git" }
+sovereign-build = { path = "../sovereign-build" }
+sovereign-mcp = { path = "../sovereign-mcp" }
+sovereign-dr = { path = "../sovereign-dr" }
+axum = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+# S3.7 (OIDC/SSO): the transport that POSTs the authorization-code
+# exchange and GETs userinfo at Google/GitHub. Already compiled in the
+# workspace graph (chatops/update/tui/notify), so this adds no build
+# cost; default-features stay off (rustls-tls only, no native openssl).
+reqwest = { workspace = true }
+metrics = { workspace = true }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+thiserror = "2"
+async-trait = "0.1"
+chrono = { workspace = true }
+figment = { workspace = true }
+sqlx = { workspace = true, features = ["postgres"] }
+futures = "0.3"
+tempfile = "3"
+tar = "0.4"
+rpassword = { workspace = true }
+zeroize = { workspace = true }
+# Random one-time passwords for the FTP grants.
+rand = { workspace = true }
+base64 = { workspace = true }
+ring = { workspace = true }
+notify = { workspace = true }
+libc = { workspace = true }
+sovereign-faults = { path = "../sovereign-faults", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true }
+
+[dev-dependencies]
+# The OIDC tests mint real RS256 ID tokens; the signer lives in the
+# auth crate behind its `testing` feature.
+sovereign-auth = { path = "../sovereign-auth", features = ["testing"] }
+# Property tests for the app.yaml parsers live in src/app_yaml.rs: this
+# crate is binary-only, so there is no lib target for tests/ to link and
+# cargo-fuzz cannot reach these functions either.
+proptest = { workspace = true }
+
+[features]
+# F1: mimalloc is the default allocator across all targets. The jemalloc-on-glibc
+# split (docs/tech-stack.md §3) is wired but not on by default until F8, when
+# the production CI matrix builds the binary on a real Linux glibc host.
+default = ["mimalloc-musl"]
+# Allocator split per docs/tech-stack.md §3:
+#   musl target -> mimalloc
+#   glibc target -> jemalloc (V1+: the long-running service uses jemalloc for
+#   its better long-lived-allocation behavior)
+mimalloc-musl = ["dep:mimalloc"]
+jemalloc-gnu = ["dep:jemallocator"]
+# Explicitly opt-in only for the process-kill crash matrix. Production
+# default builds compile all fault points to no-ops.
+fault-injection = ["sovereign-core/fault-injection", "sovereign-faults/fault-injection"]

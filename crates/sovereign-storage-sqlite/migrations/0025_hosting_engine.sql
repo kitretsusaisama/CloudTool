@@ -1,0 +1,37 @@
+-- 0025_hosting_engine.sql — per-server proxy engine and TLS
+-- ownership mode (V0.6 hosting blueprint, Phase 0 "compatibility and
+-- contracts").
+--
+-- Why this migration exists
+-- -----------------------
+-- The hosting control plane is gaining a second, opt-in public
+-- ingress engine (nginx, generated configuration) alongside the
+-- existing Caddy adapter. Before any of that can land, the control
+-- plane needs the *typed decision space* durable: which engine a
+-- server runs, and who owns its certificates. Two things were
+-- previously implicit:
+--
+--   1. "There is a Caddy on :80/:443 and it terminates TLS" was an
+--      assumption, not state. A reconciler cannot distinguish
+--      "healthy Caddy" from "drifted config" without it.
+--   2. Nothing recorded which component is allowed to touch a
+--      certificate. Letting Caddy's native ACME and a Sovereign-managed
+--      issuer race for the same assignment is the #1 TLS-fragmentation
+--      failure mode.
+--
+-- The upgrade invariant this schema encodes
+-- ---------------------------------------
+-- Every existing installation keeps running exactly what it runs
+-- today. The columns are NOT NULL with the current-behavior defaults:
+--
+--   proxy_engine = 'caddy'
+--   tls_mode     = 'caddy_native'
+--
+-- Nothing in daemon startup reads these columns and *switches*
+-- anything. Changing a server's engine or TLS mode later is an
+-- explicit, audited, operator-initiated operation (`hosting mode set`
+-- / the migration workflow), never an implicit consequence of
+-- installing a new version.
+
+ALTER TABLE server ADD COLUMN proxy_engine TEXT NOT NULL DEFAULT 'caddy';
+ALTER TABLE server ADD COLUMN tls_mode TEXT NOT NULL DEFAULT 'caddy_native';

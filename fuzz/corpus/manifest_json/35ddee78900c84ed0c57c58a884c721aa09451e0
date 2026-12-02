@@ -1,0 +1,7 @@
+{
+  "app": "ftive",
+  "image_ref": null,
+  "binary_path": "binary",
+  "systemd_exec": null,
+  "hea_corpus"
+}

@@ -1,0 +1,12 @@
+{
+  "app": "fuzz-seed",
+  "version": "1.1.0",
+  "runtime": "native",
+  "image_ref": null,
+  "ibnary_path": "binary",
+  "systemd_exec": null,
+  "heaibnary_path": "binary",
+  "systemd_exec": null,
+  "h "created_at": 1717785600,
+  "bwilt_cy": "gen_corpus"
+}

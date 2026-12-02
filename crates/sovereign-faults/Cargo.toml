@@ -1,0 +1,11 @@
+[package]
+name = "sovereign-faults"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Compile-time gated deterministic fault injection points for crash testing."
+
+[features]
+default = []
+fault-injection = []

@@ -1,0 +1,19 @@
+[package]
+name = "sovereign-runtime-cgroup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Linux cgroup v2 resource enforcement, lifecycle and workload telemetry for Sovereign."
+
+[dependencies]
+libc = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+sovereign-runtime-api = { path = "../sovereign-runtime-api" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

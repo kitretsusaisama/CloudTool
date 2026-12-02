@@ -1,0 +1,21 @@
+-- 0024: per-app deploy lease (Apps & Deploy: durable serialization).
+--
+-- Only ONE deployment (deploy or rollback) may modify an app at a
+-- time; allowing two means they race the active-revision pointer, the
+-- proxy route, and the container name space. The lease is two columns
+-- claimed by a CAS `UPDATE` on the app row:
+--
+--   * deploy_lease_triggered_by — the same strings as
+--     `deployment.triggered_by` (`"user:<id>"`, `"web:<dispatch>"`).
+--     NULL means free.
+--   * deploy_lease_at           — Unix seconds when it was claimed.
+--     Startup reconciliation releases leases older than its
+--     grace period (a crashed operator/daemon cannot hold the app
+--     hostage).
+--
+-- Why durable instead of a process mutex: the CLI, the webhook, and
+-- the daemon are separate entry points on the same DB, and a restart
+-- must not silently drop an in-flight claim. Concurrent claimers get
+-- exactly one winner (single-writer SQLite + the CAS predicate).
+ALTER TABLE app ADD COLUMN deploy_lease_triggered_by TEXT NULL;
+ALTER TABLE app ADD COLUMN deploy_lease_at INTEGER NULL;

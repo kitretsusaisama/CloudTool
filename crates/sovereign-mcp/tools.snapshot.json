@@ -1,0 +1,21 @@
+[
+  "sovereign_status",
+  "sovereign_app_list",
+  "sovereign_app_show",
+  "sovereign_deployment_list",
+  "sovereign_deployment_show",
+  "sovereign_job_list",
+  "sovereign_job_show",
+  "sovereign_logs_tail",
+  "sovereign_reconcile_status",
+  "sovereign_backup_list",
+  "sovereign_preview_list",
+  "sovereign_secret_list",
+  "sovereign_server_list",
+  "sovereign_deploy",
+  "sovereign_rollback",
+  "sovereign_job_cancel",
+  "sovereign_preview_create",
+  "sovereign_preview_destroy",
+  "sovereign_backup_create"
+]

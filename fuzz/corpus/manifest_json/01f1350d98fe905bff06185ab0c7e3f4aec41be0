@@ -1,0 +1,9 @@
+{
+  "app": "fuzz-seed",
+  "version": "0.1.0",
+  "runtime": "native",
+  "image_ref": null,
+  "binary_path": "binary",
+  "syd_exec": null,
+  "heay": "gen_corpus"
+}

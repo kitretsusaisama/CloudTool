@@ -1,0 +1,12 @@
+{
+  "app": "fuzz-seed",
+  "version": "0.1.0",
+  "runtime": "native",
+  "ref": null,
+  "binary_path": "binary",
+  "systemd_exec": null,
+  "created_atahealth_path": "/health",
+  "por`t":{
+  "appxec": null,
+  "heay": "gen_corpus"
+}

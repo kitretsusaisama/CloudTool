@@ -1,0 +1,56 @@
+# Sovereign Application Runtime — default config.
+# Lives at /etc/sovereign/sovereign.toml. Schema: docs/architecture.md §4.
+
+# Control plane bind address.
+bind = "0.0.0.0:7878"
+
+# Where state lives. Must be on a filesystem that supports flock(2).
+data_dir = "/var/lib/sovereign"
+
+# Where audit logs and structured app logs are written.
+log_dir = "/var/log/sovereign"
+
+# Default log level (RUST_LOG syntax).
+log_level = "info,sovereign=debug"
+
+# Auto-update channel: stable | minor | pro | enterprise
+# Pro and enterprise require a license at /etc/sovereign/license.json.
+update_channel = "stable"
+
+# Doctor cadence (the 5 morning commands). See docs/operations-runbook.md §1.
+[morning]
+bind_to_tmux_key = "Ctrl+B m"
+doctor_level = "basic"
+
+# Container runtime. docker (V0) | podman (V1.5).
+[runtime]
+backend = "docker"
+socket = "unix:///var/run/docker.sock"
+
+# Public ingress engine for this server: caddy | nginx. Absent means
+# "the server's audited hosting mode, else caddy" — switching engines
+# is an explicit operation, never an upgrade side effect. Env
+# override: SOVEREIGN_PROXY_ENGINE. Caddy's admin URL is configured
+# with CADDY_ADMIN_URL.
+proxy_engine = "caddy"
+
+# Encrypted secret store (F7).
+[secrets]
+backend = "age"
+master_key_path = "/var/lib/sovereign/master.key"
+
+# Backup (F8).
+[backup]
+backend = "sqlite"
+offsite = "s3"
+retention_days = 7
+
+# Authentication and RBAC (S3).
+[auth]
+# The first user created becomes admin. Set this to auto-bootstrap.
+bootstrap_admin_email = ""
+# OIDC providers (V2 — currently ignored).
+# oidc_google_client_id  = ""
+# oidc_google_secret     = ""
+# oidc_github_client_id  = ""
+# oidc_github_secret     = ""

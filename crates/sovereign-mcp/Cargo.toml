@@ -1,0 +1,24 @@
+[package]
+name = "sovereign-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Model Context Protocol (MCP) server for Sovereign."
+
+[dependencies]
+sovereign-core = { path = "../sovereign-core" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+futures = "0.3"
+async-trait = "0.1"
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+axum = { workspace = true }
+uuid = { workspace = true }
+
+
+[dev-dependencies]
+sovereign-storage-sqlite = { path = "../sovereign-storage-sqlite" }

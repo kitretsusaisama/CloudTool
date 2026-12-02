@@ -1,0 +1,10 @@
+{
+  "app": "fuzz-seed",
+  "rersion": "0.1.0",
+  "runtime": "native",
+  "image_ref": null,
+  "binary_path": "binary",
+  "systemd_exec": nu "binary",
+  "systemd_exec": nu
+  "built_by": "gen_corpus"
+}

@@ -1,0 +1,24 @@
+[package]
+name = "sovereign-runtime-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Single-threaded Linux process executor for the Sovereign native runtime."
+
+[dependencies]
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+sovereign-runtime-api = { path = "../sovereign-runtime-api" }
+sovereign-runtime-cgroup = { path = "../sovereign-runtime-cgroup" }
+sovereign-runtime-host = { path = "../sovereign-runtime-host" }
+sovereign-runtime-rootfs = { path = "../sovereign-runtime-rootfs" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

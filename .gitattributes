@@ -1,0 +1,18 @@
+# Migration files are embedded by sqlx::migrate!() WITH CHECKSUMS at
+# compile time. If the working-tree line endings differ between
+# platforms (CRLF on Windows checkouts, LF on Linux/CI), every build
+# computes different migration checksums and a database migrated by
+# one build refuses to start under another ("migration N was
+# previously applied but has been modified"). Force LF so the
+# checksums are platform-independent.
+*.sql text eol=lf
+
+# Fuzz corpus files are byte-exact libFuzzer inputs, not text: their
+# contents ARE the data under test. Without this, autocrlf rewrites the
+# text-shaped ones (JSON seeds and discoveries) to CRLF on Windows
+# checkout, silently mutating the corpus so a clone no longer fuzzes
+# what was committed. -text preserves the bytes on every platform.
+fuzz/corpus/** -text
+
+# Shell entry points must remain executable by POSIX shells on Linux hosts.
+*.sh text eol=lf

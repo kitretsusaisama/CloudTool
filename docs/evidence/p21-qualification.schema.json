@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sovereign.invalid/schemas/p21-qualification-1.json",
+  "title": "Sovereign P21 live qualification evidence",
+  "type": "object",
+  "required": ["schema", "run", "environment", "scenarios", "reviewers", "signoff"],
+  "properties": {
+    "schema": { "const": "sovereign-p21-qualification/1" },
+    "run": {
+      "type": "object",
+      "required": ["run_id", "rqlite_version", "started_at_utc", "completed_at_utc"],
+      "properties": {
+        "run_id": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "rqlite_version": { "const": "10.7.4" },
+        "started_at_utc": { "type": "string", "format": "date-time" },
+        "completed_at_utc": { "type": "string", "format": "date-time" },
+        "git_revision": { "type": "string", "minLength": 7, "maxLength": 64 }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": ["live_cluster", "node_count", "nodes", "p20_g5_closed", "p11_g3_closed"],
+      "properties": {
+        "live_cluster": { "const": true },
+        "node_count": { "const": 3 },
+        "nodes": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["node_id", "failure_domain", "host_fingerprint"],
+            "properties": {
+              "node_id": { "type": "string", "minLength": 1 },
+              "failure_domain": { "type": "string", "minLength": 1 },
+              "host_fingerprint": { "type": "string", "minLength": 8 }
+            }
+          }
+        },
+        "p20_g5_closed": { "const": true },
+        "p11_g3_closed": { "const": true }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 17,
+      "items": {
+        "type": "object",
+        "required": ["id", "status", "started_at_utc", "completed_at_utc", "artifacts"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "enum": ["not_run", "passed", "failed", "blocked"] },
+          "started_at_utc": { "type": "string", "format": "date-time" },
+          "completed_at_utc": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string" },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["path", "sha256"],
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "reviewers": { "type": "array", "minItems": 2, "items": { "type": "string", "minLength": 2 } },
+    "signoff": {
+      "type": "object",
+      "required": ["approved", "approver", "approved_at_utc"],
+      "properties": {
+        "approved": { "const": true },
+        "approver": { "type": "string", "minLength": 2 },
+        "approved_at_utc": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
